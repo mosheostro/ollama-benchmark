@@ -55,7 +55,8 @@ ARCHITECTURE
 SCOPE AND LIMITATIONS
 --------------------
 - Supports Benchmark Schema V4 only.
-- Analyzes one benchmark run at a time.
+- Analyzes one benchmark run at a time: a file given on the command
+  line, or --latest for the newest finished run.
 - Does not communicate with Ollama.
 - Does not execute generated Python code.
 - Does not use an LLM judge for automated quality evaluation.
@@ -69,6 +70,7 @@ Judgment Schema: 4.0
 """
 
 
+import argparse
 import json
 import os
 import re
@@ -160,26 +162,27 @@ def normalize(text: str) -> str:
     return " ".join(text.lower().split())
 
 
-def load_benchmark(
-    path: Path | None = None,
-) -> tuple[Path, dict]:
+def find_latest_benchmark() -> Path:
+    """
+    Return the newest finished run. The order comes from the timestamp
+    in the file name, because git does not preserve modification times.
+    """
 
-    if path is None:
-        files = sorted(
-            RESULTS_DIR.glob("benchmark_v4_*.json"),
-            key=lambda p: p.stat().st_mtime,
-            reverse=True,
-        )
+    files = sorted(
+        RESULTS_DIR.glob("benchmark_v4_*.json"),
+        reverse=True,
+    )
 
-        if not files:
-            raise FileNotFoundError(
-                f"No Benchmark V4 files found in: {RESULTS_DIR}"
-            )
+    for path in files:
+        if load_json(path).get("run_status") != "running":
+            return path
 
-        path = files[0]
+    raise FileNotFoundError(
+        f"No finished Benchmark V4 runs found in: {RESULTS_DIR}"
+    )
 
-    else:
-        path = Path(path)
+
+def load_benchmark(path: Path) -> tuple[Path, dict]:
 
     if not path.is_file():
         raise FileNotFoundError(
@@ -187,7 +190,7 @@ def load_benchmark(
         )
 
     return path, load_json(path)
-    
+
 
 def contains_all(text: str, terms: list[str]) -> bool:
     normalized_text = normalize(text)
@@ -2450,11 +2453,11 @@ def normalize_evaluation_config(config: dict) -> dict:
     return normalized_config
 
 
-def load_analysis_inputs() -> tuple[Path, dict, dict]:
+def load_analysis_inputs(path: Path) -> tuple[Path, dict, dict]:
 
     # 1. Load configuration and benchmark
     config = load_json(CONFIG_PATH)
-    benchmark_path, benchmark = load_benchmark()
+    benchmark_path, benchmark = load_benchmark(path)
 
     # 2. Validate benchmark schema version
     if benchmark.get("schema_version") != "4.0":
@@ -2890,19 +2893,50 @@ def validate_benchmark_results(
 # MAIN
 # ============================================================
 
-def main() -> None:
+def parse_arguments(arguments: list[str] | None = None):
+
+    parser = argparse.ArgumentParser(
+        description="Analyze one Ollama Benchmark V4 run."
+    )
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument(
+        "file",
+        nargs="?",
+        type=Path,
+        help="path to a benchmark_v4_*.json file",
+    )
+    source.add_argument(
+        "--latest",
+        action="store_true",
+        help="use the newest run that is not still running",
+    )
+
+    return parser.parse_args(arguments)
+
+
+def main(arguments: list[str] | None = None) -> None:
+
+    options = parse_arguments(arguments)
 
     print("=" * 72)
     print("OLLAMA LLM BENCHMARK ANALYZER V4")
     print("=" * 72)
 
     # 1. Load input data
-    benchmark_path, benchmark, config = load_analysis_inputs()
+    benchmark_path, benchmark, config = load_analysis_inputs(
+        find_latest_benchmark() if options.latest else options.file
+    )
 
     print(f"\nSource:       {benchmark_path.name}")
     print(f"Temperature:  {benchmark['temperature']}")
     print(f"Questions:    {benchmark['questions_count']}")
     print(f"Models:       {', '.join(benchmark['models'])}")
+
+    if benchmark["run_status"] == "running":
+        print(
+            "\nWARNING: this run is marked as running. It is still in "
+            "progress or was killed, so the results are incomplete."
+        )
 
     # 2. Normalize evaluation configuration
     normalized_config = normalize_evaluation_config(config)

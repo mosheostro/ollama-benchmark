@@ -1,6 +1,7 @@
 import contextlib
 import io
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -508,6 +509,68 @@ class ConfigVersionTest(unittest.TestCase):
                         identity,
                         analyzer.load_json(path)["config_identity"],
                     )
+
+
+
+class InputSelectionTest(unittest.TestCase):
+
+    SAVED_RUN = "benchmark_v4_20261226_205808.json"
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.saved_run = analyzer.RESULTS_DIR / self.SAVED_RUN
+
+        patcher = mock.patch.object(analyzer, "RESULTS_DIR", self.folder)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def add_run(self, stamp, run_status, mtime):
+        path = self.folder / f"benchmark_v4_{stamp}.json"
+        benchmark = analyzer.load_json(self.saved_run)
+        benchmark["run_status"] = run_status
+        path.write_text(json.dumps(benchmark), encoding="utf-8")
+        os.utime(path, (mtime, mtime))
+        return path
+
+    def test_no_argument_is_refused(self):
+        with contextlib.redirect_stderr(io.StringIO()) as error:
+            with self.assertRaises(SystemExit) as stopped:
+                analyzer.main([])
+
+        self.assertEqual(2, stopped.exception.code)
+        self.assertIn("--latest", error.getvalue())
+
+    def test_latest_uses_the_file_name_and_skips_running_runs(self):
+        self.add_run("20260101_000000", "completed", mtime=3000)
+        newest = self.add_run("20260102_000000", "completed", mtime=1000)
+        self.add_run("20260103_000000", "running", mtime=2000)
+
+        self.assertEqual(newest, analyzer.find_latest_benchmark())
+
+    def test_latest_without_finished_runs(self):
+        self.add_run("20260103_000000", "running", mtime=2000)
+
+        with self.assertRaises(FileNotFoundError):
+            analyzer.find_latest_benchmark()
+
+    def test_explicit_file_is_analyzed(self):
+        before = self.saved_run.read_bytes()
+        output = printed(analyzer.main, [str(self.saved_run)])
+
+        self.assertIn(self.SAVED_RUN, output)
+        self.assertNotIn("WARNING", output)
+        self.assertEqual(1, len(list(self.folder.glob("analysis_*.json"))))
+        self.assertEqual(1, len(list(self.folder.glob("judgment_*.json"))))
+        self.assertEqual(before, self.saved_run.read_bytes())
+
+    def test_explicit_running_file_gives_a_warning(self):
+        path = self.add_run("20260103_000000", "running", mtime=2000)
+        output = printed(analyzer.main, [str(path)])
+
+        self.assertRegex(output, r"WARNING.*running")
+        self.assertIn("ANALYSIS COMPLETE", output)
 
 
 if __name__ == "__main__":

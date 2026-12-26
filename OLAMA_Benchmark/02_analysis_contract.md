@@ -16,9 +16,12 @@ benchmark file, or silently combine multiple runs.
 
 ## 2. Input selection
 
--   The user selects one input file explicitly (CLI argument or an
-    equally explicit selection mechanism).
--   No broad `benchmark_*.json` auto-selection.
+-   The user selects one input file explicitly: a path on the command
+    line, or `--latest`. Without either, the analyzer stops.
+-   `--latest` takes the newest run by the timestamp in the file name, not
+    by modification time, and skips runs with `run_status = "running"`.
+-   An explicitly named `running` file is analyzed with a warning, because
+    a killed run keeps that status.
 -   Input must have `schema_version = "4.0"` and
     `benchmark_version = "4.0"`.
 -   Unsupported schema versions fail with a clear validation error.
