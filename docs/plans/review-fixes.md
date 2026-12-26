@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans or superpowers:subagent-driven-development to implement this plan commit by commit, after the owner approves it.
 
-**Status:** approved by the owner, with changes A and B (section 4) and the decisions in section 10. Commits 1-11 come first, then a stop for review; commits 12-16 need a separate OK.
+**Status:** approved by the owner, with changes A and B (section 4) and the decisions in section 10. Commits 1-11 are done; commits 12-16 (runner) need a separate OK.
 **Baseline:** commit `a738e96`. Saved judgments: [`review-fixes-baseline.json`](review-fixes-baseline.json).
 
 **Goal:** make verdicts trustworthy and runs reproducible without losing the ability to read existing 4.0 result files.
@@ -172,7 +172,7 @@ Every commit starts with failing tests, runs the full suite, re-scores the saved
 
 | # | Commit | Files | Verdict changes |
 |---|---|---|---|
-| 1 | Test harness and golden judgments from the baseline | `tests/test_analyzer.py`, `tests/golden_judgments.json` | none |
+| 1 | Test harness and golden judgments from the baseline | `tests/test_analyzer.py`, `tests/rescore.py`, `tests/golden_judgments.json` | none |
 | 2 | F3: unanswered requests are not evaluated; show coverage | A, C2, C3 | qwen Q06 |
 | 3 | F1: normalisation, boundaries, negation before and after the term (B), tighter Q04 and Q09 groups (A) | A, analysis config, C2 | none |
 | 4 | F10: strip reasoning (**must follow commit 3**), plus Q05 `answer_first` | A, analysis config, C2 | lfm Q06, Q10 |
@@ -188,6 +188,11 @@ Every commit starts with failing tests, runs the full suite, re-scores the saved
 | 14 | F6: placement from `Client.ps()` | R, A, C1 | none |
 | 15 | F8: repetitions and distinct questions | R, A, benchmark config, C1, C2, C3 | none |
 | 16 | N4, N6, N10: remaining contract alignment | A, C1, C2, C3 | none |
+
+Deviations in commits 1-11:
+- `tests/rescore.py` was added. It lists verdict changes against the golden file and updates it with `--write`.
+- Q03 returns FAIL only when both subjects have a property and at least one is reversed. "A tuple is like a list, but immutable" would otherwise be a false FAIL.
+- The C3 rule for dimensions of unevaluated requests now says `NOT_APPLICABLE`, as in the code. This is part of N10.
 
 Commit order was checked against the saved runs. Stripping reasoning before commit 3 breaks lfm Q01 (10 PASS to FAIL). Adding Q05 `answer_first` before the stripping sends 10 correct lfm Q05 answers to MANUAL_REVIEW, because the first number in the reasoning is 100. Commit 3 without `answer_first` changes nothing.
 
