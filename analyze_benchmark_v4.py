@@ -472,7 +472,6 @@ def evaluate_keyword(response: str, rule: dict) -> dict:
 def evaluate_semantic_concepts(response: str, rule: dict) -> dict:
 
     all_of = rule.get("all_of", [])
-    forbidden_claims = rule.get("forbidden_claims", [])
 
     if not all_of:
         return build_evaluation_result(
@@ -501,12 +500,6 @@ def evaluate_semantic_concepts(response: str, rule: dict) -> dict:
         else:
             missing.append(group)
 
-    forbidden_found = [
-        claim
-        for claim in forbidden_claims
-        if contains_all(response, claim)
-    ]
-
     evidence = [
         f"Matched concept group: {group}"
         for group in matched
@@ -515,11 +508,6 @@ def evaluate_semantic_concepts(response: str, rule: dict) -> dict:
     evidence.extend(
         f"Missing concept group: {group}"
         for group in missing
-    )
-
-    evidence.extend(
-        f"Potentially forbidden claim detected: {claim}"
-        for claim in forbidden_found
     )
 
     if not matched:
@@ -544,15 +532,168 @@ def evaluate_semantic_concepts(response: str, rule: dict) -> dict:
             manual_review_required=True,
         )
 
-    if forbidden_found:
+    return build_evaluation_result(
+        judgment="PASS",
+        functional_correctness="PASS",
+        instruction_following="PASS",
+        reason="All required semantic concept conditions were satisfied.",
+        evidence=evidence,
+    )
+
+
+def find_subject_properties(
+    response: str,
+    expected: dict[str, str],
+) -> dict[str, set[str]]:
+    """
+    Link each property word to the subject it describes.
+
+    A property belongs to the subject right after it ("mutable lists"),
+    otherwise to the last subject mentioned before it. In a Markdown
+    table whose header names the subjects, it belongs to the column.
+    """
+
+    first, second = expected.values()
+    opposite = {first: second, second: first}
+
+    found = {subject: set() for subject in expected}
+
+    names = "|".join(re.escape(subject) for subject in expected)
+    subject_pattern = re.compile(rf"\b({names})s?\b")
+    token_pattern = re.compile(
+        rf"\b(?:(?P<subject>{names})s?|(?P<property>{first}|{second}))\b"
+    )
+
+    def link_properties(text, subject):
+
+        subject_end = 0
+
+        for match in token_pattern.finditer(text):
+
+            if match["subject"]:
+                # "like a list" compares; it does not change the subject.
+                if not re.search(
+                    r"\b(?:like|than|similar to)\s+(?:an?\s+)?$",
+                    text[:match.start()],
+                ):
+                    subject = match["subject"]
+                    subject_end = match.end()
+
+                continue
+
+            value = match["property"]
+            negated = NEGATION_BEFORE.search(text[:match.start()])
+
+            if negated:
+                value = opposite[value]
+
+            following = subject_pattern.match(text, match.end() + 1)
+            owner = following[1] if following else subject
+
+            if owner is None:
+                continue
+
+            # "cannot be made mutable": the negation is not adjacent,
+            # so it is unclear what is being claimed.
+            if (
+                not negated
+                and value != expected[owner]
+                and re.search(
+                    r"\b(?:not|never|cannot)\b|n't\b",
+                    text[subject_end:match.start()],
+                )
+            ):
+                continue
+
+            found[owner].add(value)
+
+        return subject
+
+    subject = None
+    columns = []
+    in_table = False
+
+    for line in response.splitlines():
+
+        is_row = line.lstrip().startswith("|")
+        text = normalize_for_matching(line)
+
+        if is_row:
+            cells = text.strip("|").split("|")
+
+            if not in_table:
+                headers = [
+                    subject_pattern.search(cell)
+                    for cell in cells
+                ]
+                columns = [
+                    header[1] if header else None
+                    for header in headers
+                ]
+
+                if set(columns) - {None} != set(expected):
+                    columns = []
+
+        in_table = is_row
+
+        if is_row and columns:
+            for column, cell in zip(columns, cells):
+                if column:
+                    link_properties(cell, column)
+        else:
+            subject = link_properties(text, subject)
+
+    return found
+
+
+def evaluate_subject_property(response: str, rule: dict) -> dict:
+
+    expected = rule["subjects"]
+    found = find_subject_properties(response, expected)
+
+    forbidden_found = [
+        claim
+        for claim in rule.get("forbidden_claims", [])
+        if contains_all(response, claim)
+    ]
+
+    evidence = [
+        f"{subject}: expected {expected[subject]}, "
+        f"found {sorted(properties) or 'nothing'}"
+        for subject, properties in found.items()
+    ]
+
+    evidence.extend(
+        f"Potentially forbidden claim detected: {claim}"
+        for claim in forbidden_found
+    )
+
+    reversed_subjects = [
+        subject
+        for subject, properties in found.items()
+        if properties and expected[subject] not in properties
+    ]
+
+    if reversed_subjects and all(found.values()):
+        return build_evaluation_result(
+            judgment="FAIL",
+            functional_correctness="FAIL",
+            instruction_following="PASS",
+            reason=f"Wrong property stated for: {reversed_subjects}",
+            evidence=evidence,
+        )
+
+    if forbidden_found or any(
+        found[subject] != {expected[subject]}
+        for subject in expected
+    ):
         return build_evaluation_result(
             judgment="MANUAL_REVIEW",
             functional_correctness="UNKNOWN",
             instruction_following="PASS",
             reason=(
-                "Potentially forbidden claims were detected. "
-                "Keyword matching cannot establish their meaning "
-                "or factual correctness."
+                "The property of each subject could not be "
+                "established without contradictions."
             ),
             evidence=evidence,
             manual_review_required=True,
@@ -562,7 +703,7 @@ def evaluate_semantic_concepts(response: str, rule: dict) -> dict:
         judgment="PASS",
         functional_correctness="PASS",
         instruction_following="PASS",
-        reason="All required semantic concept conditions were satisfied.",
+        reason="Every subject has the expected property.",
         evidence=evidence,
     )
 
@@ -913,6 +1054,7 @@ def evaluate_response(response: str, rule: dict) -> dict:
     evaluators = {
         "keyword": evaluate_keyword,
         "semantic_concepts": evaluate_semantic_concepts,
+        "subject_property": evaluate_subject_property,
         "exact_word_count": evaluate_exact_word_count,
         "uncertainty": evaluate_uncertainty,
         "python_function": evaluate_python_function,
@@ -2094,6 +2236,23 @@ def normalize_evaluation_config(config: dict) -> dict:
 
             if "all_of" in rule:
                 validate_groups(rule["all_of"], "all_of")
+
+        # ----------------------------------------------------
+        # SUBJECT PROPERTY
+        # ----------------------------------------------------
+        elif evaluator_type == "subject_property":
+
+            subjects = rule.get("subjects")
+
+            if (
+                not isinstance(subjects, dict)
+                or len(subjects) != 2
+                or len(set(subjects.values())) != 2
+            ):
+                raise ValueError(
+                    f"{question_id}: 'subjects' must map two subjects "
+                    "to two opposite properties"
+                )
 
             if "forbidden_claims" in rule:
                 validate_groups(

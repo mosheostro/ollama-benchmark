@@ -234,5 +234,53 @@ class AnswerFirstTest(unittest.TestCase):
         self.assertEqual("PASS", judge("Q05", "**95** documents remain."))
 
 
+
+class SubjectPropertyTest(unittest.TestCase):
+
+    def check(self, expected, *answers):
+        for answer in answers:
+            with self.subTest(answer=answer):
+                self.assertEqual(expected, judge("Q03", answer))
+
+    def test_correct_answers_pass(self):
+        self.check(
+            "PASS",
+            "Lists are mutable, tuples are immutable.",
+            "Lists are mutable; tuples are immutable. Both allow duplicates.",
+            "Mutable lists, immutable tuples.",
+            "Lists are not immutable; tuples are not mutable.",
+            "- **List**:\n  - Mutable\n- **Tuple**:\n  - Immutable",
+            "| | List | Tuple |\n|---|---|---|\n| Mutability | Mutable | Immutable |",
+            "| | Tuple | List |\n|---|---|---|\n| Mutability | Immutable | Mutable |",
+            "| Type | Mutable |\n|---|---|\n\nA list is mutable. A tuple is immutable.",
+            "| List | Mutable |\n| Tuple | Immutable |",
+            "| | Python List `[]` | Python Tuple `()` |\n|---|---|---|\n| Kind | Mutable | Immutable |",
+            "Lists are mutable. A tuple is like a list, but immutable.",
+            "Unlike lists, which are mutable, tuples are immutable.",
+            "Lists are mutable. Tuples are immutable and cannot be made mutable.",
+        )
+
+    def test_reversed_answers_fail(self):
+        self.check(
+            "FAIL",
+            "A list is immutable and a tuple is mutable.",
+            "Lists are not mutable, tuples are immutable.",
+            "| | List | Tuple |\n|---|---|---|\n| Mutability | Immutable | Mutable |",
+        )
+
+    def test_undecidable_answers_need_review(self):
+        self.check(
+            "MANUAL_REVIEW",
+            "Unlike tuples, lists are mutable.",
+            "Lists can be changed, tuples cannot.",
+            "Lists are mutable. Lists are immutable. Tuples are immutable.",
+            "Neither is mutable.",
+            "Tuples are immutable, unlike lists.",
+            "A tuple is like a list, but immutable.",
+            "Lists use brackets.",
+            "Lists are mutable, tuples are immutable. Tuples do not allow duplicates.",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

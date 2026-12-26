@@ -27,18 +27,12 @@
     },
 
     "Q03": {
-      "type": "semantic_concepts",
+      "type": "subject_property",
       "category": "python",
-      "required_groups": [
-        [
-          "list",
-          "mutable"
-        ],
-        [
-          "tuple",
-          "immutable"
-        ]
-      ],
+      "subjects": {
+        "list": "mutable",
+        "tuple": "immutable"
+      },
       "forbidden_claims": [
         [
           "tuple",
@@ -49,11 +43,6 @@
           "tuple",
           "cannot",
           "duplicates"
-        ],
-        [
-          "list",
-          "duplicates",
-          "tuple"
         ]
       ]
     },

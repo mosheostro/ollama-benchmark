@@ -220,8 +220,11 @@ rather than treating an irrelevant dimension as PASS.
   Q02                                 Check Paris is identified as the
                                       capital.
 
-  Q03                                 Check list + mutability and tuple +
-                                      immutability; detect configured
+  Q03                                 Link each property to its subject:
+                                      list mutable, tuple immutable. A
+                                      reversed property is `FAIL`; missing,
+                                      implied or contradictory is
+                                      `MANUAL_REVIEW`. Detect configured
                                       false claims about duplicates.
 
   Q04                                 Three concept groups: finding,
