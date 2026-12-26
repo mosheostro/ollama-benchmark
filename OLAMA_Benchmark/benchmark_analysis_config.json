@@ -97,7 +97,8 @@
       "required_all": [
         "95"
       ],
-      "allow_negation_after": true
+      "allow_negation_after": true,
+      "answer_first": true
     },
 
     "Q06": {

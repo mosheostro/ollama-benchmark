@@ -156,6 +156,9 @@ whitespace-separated words.
 
 Report count, average, minimum, maximum, and total where meaningful.
 
+A leading `<think>` block is not part of the answer length; it is added to
+the thinking length.
+
 An empty answer has length zero but must also remain visible in
 reliability/completion reporting. Do not omit it from the
 response-length population without documenting the rule.
@@ -182,7 +185,10 @@ rather than treating an irrelevant dimension as PASS.
     length limit, even when it contains text; use `NOT_EVALUATED`.
 -   The number of answered requests is always shown as `X/N` next to the
     pass rate, so that a silent model cannot look perfect.
--   Do not use `thinking` as answer content.
+-   Do not use `thinking` as answer content. Some models return their
+    reasoning inside `answer`: the analyzer removes a leading
+    `<think>...</think>` block before scoring. If the block is never
+    closed, there is no answer to evaluate. The raw file is not changed.
 -   Record the exact evaluation basis (for example, lexical rule,
     structural AST check, or manual review).
 -   Lexical/semantic heuristics must not claim certainty beyond what
@@ -224,7 +230,8 @@ rather than treating an irrelevant dimension as PASS.
   Q05                                 Check numerical result `95` in
                                       context; avoid accepting an
                                       unrelated occurrence of 95. "95 are
-                                      not retrieved" is correct.
+                                      not retrieved" is correct. If 95 is
+                                      not the first number, review it.
 
   Q06                                 Count whitespace-separated words;
                                       exactly 3 required.

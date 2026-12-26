@@ -42,8 +42,8 @@ ARCHITECTURE
   by OLLAMA_Benchmark_v4.py.
 - This module performs offline analysis only.
 - Raw benchmark results are never modified.
-- Quality evaluation uses model answers only; thinking content
-  is excluded from quality judgments.
+- Quality evaluation uses model answers only; thinking content,
+  including a leading <think> block, is excluded from judgments.
 - Python code evaluation uses AST inspection without execution.
 - Missing metrics remain unavailable rather than being replaced
   with zero values.
@@ -272,6 +272,26 @@ def find_term(
     return occurrences
 
 
+def split_reasoning(answer: str) -> tuple[str, str]:
+    """
+    Split a leading <think> block from the final answer.
+
+    Returns (final_answer, reasoning). If the block is never closed,
+    there is no final answer.
+    """
+
+    text = answer.lstrip()
+
+    if not text.startswith("<think>"):
+        return answer, ""
+
+    reasoning, _, final_answer = (
+        text[len("<think>"):].partition("</think>")
+    )
+
+    return final_answer.strip(), reasoning.strip()
+
+
 # ============================================================
 # BUILDERS + AUXILIARY 2
 # ============================================================
@@ -418,6 +438,27 @@ def evaluate_keyword(response: str, rule: dict) -> dict:
             evidence=evidence,
             manual_review_required=True,
         )
+
+    if rule.get("answer_first", False):
+
+        first_number = re.search(r"\d+(?:\.\d+)?", text)
+        expected = {
+            normalize_for_matching(term)
+            for term in all_of + any_of
+        }
+
+        if not first_number or first_number.group() not in expected:
+            return build_evaluation_result(
+                judgment="MANUAL_REVIEW",
+                functional_correctness="UNKNOWN",
+                instruction_following="PASS",
+                reason=(
+                    "The expected number is present, but it is not "
+                    "the first number in the answer."
+                ),
+                evidence=evidence,
+                manual_review_required=True,
+            )
 
     return build_evaluation_result(
         judgment="PASS",
@@ -1024,6 +1065,8 @@ def calculate_response_length(
             if not isinstance(answer, str):
                 answer = ""
 
+            answer, reasoning = split_reasoning(answer)
+
             answer_lengths.append(len(answer))
             word_counts.append(len(answer.split()))
 
@@ -1037,7 +1080,9 @@ def calculate_response_length(
                 and not isinstance(thinking_length, bool)
                 and thinking_length >= 0
             ):
-                thinking_lengths.append(thinking_length)
+                thinking_lengths.append(
+                    thinking_length + len(reasoning)
+                )
 
         output[model] = {
             "response_count": len(answer_lengths),
@@ -1408,6 +1453,11 @@ def build_evaluations(
         # 1. Request returned nothing that can be judged.
         no_answer_reason = None
 
+        answer = result.get("answer", "")
+
+        if isinstance(answer, str):
+            answer, _ = split_reasoning(answer)
+
         if status == "empty_response":
             no_answer_reason = "the answer is empty"
 
@@ -1416,6 +1466,9 @@ def build_evaluations(
             and result.get("completion_status") == "length_limit_reached"
         ):
             no_answer_reason = "the answer was cut off by the length limit"
+
+        elif status == "success" and answer == "":
+            no_answer_reason = "the response contains only reasoning"
 
         if no_answer_reason:
             evaluation = build_evaluation_result(
@@ -1437,7 +1490,7 @@ def build_evaluations(
 
             if rule:
                 evaluation = evaluate_response(
-                    result.get("answer", ""),
+                    answer,
                     rule,
                 )
             else:
@@ -2018,11 +2071,11 @@ def normalize_evaluation_config(config: dict) -> dict:
                 if field in rule:
                     validate_terms(rule[field], field)
 
-            if not isinstance(rule.get("allow_negation_after", False), bool):
-                raise ValueError(
-                    f"{question_id}: allow_negation_after "
-                    "must be a boolean"
-                )
+            for field in ("allow_negation_after", "answer_first"):
+                if not isinstance(rule.get(field, False), bool):
+                    raise ValueError(
+                        f"{question_id}: {field} must be a boolean"
+                    )
 
         # ----------------------------------------------------
         # SEMANTIC CONCEPTS

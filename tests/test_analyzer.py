@@ -186,5 +186,53 @@ class ConceptGroupsTest(unittest.TestCase):
                 )
 
 
+
+class ReasoningTest(unittest.TestCase):
+
+    def test_split_reasoning(self):
+        for answer, expected in (
+            ("<think>hmm</think>\n\nParis", ("Paris", "hmm")),
+            ("\n<think>\nhmm\n</think>Paris", ("Paris", "hmm")),
+            ("<think>hmm", ("", "hmm")),
+            ("Use the <think> tag.", ("Use the <think> tag.", "")),
+            ("\nParis", ("\nParis", "")),
+        ):
+            with self.subTest(answer=answer):
+                self.assertEqual(expected, analyzer.split_reasoning(answer))
+
+    def test_only_the_final_answer_is_scored(self):
+        evaluations, _ = evaluate_records(
+            make_record("<think>Paris?</think>Lyon", number=1),
+            make_record("<think>Lyon?</think>Paris", number=2),
+            make_record("<think>Paris", number=3),
+            make_record("<think>Paris</think>\n", number=4),
+        )
+        self.assertEqual(
+            ["FAIL", "PASS", None, None],
+            [e["judgment"] for e in evaluations],
+        )
+        self.assertEqual("not_evaluated", evaluations[2]["evaluation_status"])
+        self.assertEqual("not_evaluated", evaluations[3]["evaluation_status"])
+
+    def test_lengths_separate_answer_and_reasoning(self):
+        lengths = analyzer.calculate_response_length(
+            [make_record("<think>12345</think>Paris", thinking_length_chars=2)],
+            ["m"],
+        )["m"]
+        self.assertEqual(5, lengths["characters"]["total"])
+        self.assertEqual(1, lengths["words"]["total"])
+        self.assertEqual(7, lengths["thinking_characters"]["total"])
+
+
+class AnswerFirstTest(unittest.TestCase):
+
+    def test_other_leading_number_needs_review(self):
+        self.assertEqual(
+            "MANUAL_REVIEW",
+            judge("Q05", "5 documents, because 95 were retrieved."),
+        )
+        self.assertEqual("PASS", judge("Q05", "**95** documents remain."))
+
+
 if __name__ == "__main__":
     unittest.main()

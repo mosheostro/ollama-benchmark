@@ -17,11 +17,11 @@
   "0210bca0-d772-4e08-b9cd-5b55d630b779": {"model": "lfm2.5:8b", "question_id": "Q03", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "34cee166-fd13-443a-abee-7c807ec9555c": {"model": "lfm2.5:8b", "question_id": "Q04", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "a742646b-3396-4b05-bd06-088f1a6b6952": {"model": "lfm2.5:8b", "question_id": "Q05", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
-  "73f215df-1778-4d4b-b068-109f297032df": {"model": "lfm2.5:8b", "question_id": "Q06", "evaluation_status": "evaluated", "judgment": "FAIL", "functional_correctness": "PASS", "instruction_following": "FAIL", "format_compliance": "NOT_APPLICABLE"},
+  "73f215df-1778-4d4b-b068-109f297032df": {"model": "lfm2.5:8b", "question_id": "Q06", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "a2b756b7-77d6-400e-87c9-ddad6b00e76c": {"model": "lfm2.5:8b", "question_id": "Q07", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "9da184e4-89eb-47b3-89e4-0a4c301ac428": {"model": "lfm2.5:8b", "question_id": "Q08", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "30d5ef18-27d1-42ce-bcc8-5918259e8f83": {"model": "lfm2.5:8b", "question_id": "Q09", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
-  "28e1ec01-ffb7-4ea9-a9e4-b686eb67efa3": {"model": "lfm2.5:8b", "question_id": "Q10", "evaluation_status": "evaluated", "judgment": "FAIL", "functional_correctness": "PASS", "instruction_following": "FAIL", "format_compliance": "FAIL"}
+  "28e1ec01-ffb7-4ea9-a9e4-b686eb67efa3": {"model": "lfm2.5:8b", "question_id": "Q10", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "PASS"}
 },
 "benchmark_v4_20261226_032410.json": {
   "3d8e303d-2d8a-4286-b3ae-ef12bfd363c2": {"model": "lfm2.5:8b", "question_id": "Q01", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
@@ -29,11 +29,11 @@
   "00cde069-d7f3-4da5-baa6-c6fbe7addd00": {"model": "lfm2.5:8b", "question_id": "Q03", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "7d4bca79-8788-4ca4-ae88-0f3ffa3de251": {"model": "lfm2.5:8b", "question_id": "Q04", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "5daef29f-59a9-4d48-a1ba-e828b43e573c": {"model": "lfm2.5:8b", "question_id": "Q05", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
-  "cebaa5e1-9188-4e30-8320-f62929ffc1e8": {"model": "lfm2.5:8b", "question_id": "Q06", "evaluation_status": "evaluated", "judgment": "FAIL", "functional_correctness": "PASS", "instruction_following": "FAIL", "format_compliance": "NOT_APPLICABLE"},
+  "cebaa5e1-9188-4e30-8320-f62929ffc1e8": {"model": "lfm2.5:8b", "question_id": "Q06", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "a5cfda9c-e221-4309-b5ad-d3b5f21dbe8c": {"model": "lfm2.5:8b", "question_id": "Q07", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "828132f6-99f2-464b-8207-086a2799bab3": {"model": "lfm2.5:8b", "question_id": "Q08", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "a9ca9b5f-604a-4328-a42c-4f8efe7178c7": {"model": "lfm2.5:8b", "question_id": "Q09", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
-  "c5c85486-4c8a-4d8f-b594-9c802dad4a37": {"model": "lfm2.5:8b", "question_id": "Q10", "evaluation_status": "evaluated", "judgment": "FAIL", "functional_correctness": "PASS", "instruction_following": "FAIL", "format_compliance": "FAIL"}
+  "c5c85486-4c8a-4d8f-b594-9c802dad4a37": {"model": "lfm2.5:8b", "question_id": "Q10", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "PASS"}
 },
 "benchmark_v4_20261226_032832.json": {
   "8cf561f6-34e5-41b0-92ca-0d65b0b59a7a": {"model": "lfm2.5:8b", "question_id": "Q01", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
@@ -41,11 +41,11 @@
   "2135b95c-9bac-49f2-b3cb-a83970e701b1": {"model": "lfm2.5:8b", "question_id": "Q03", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "c0b2f5c7-aeed-458b-9d0e-50bb5ca02c12": {"model": "lfm2.5:8b", "question_id": "Q04", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "ec2e3edc-c92d-4a1d-b657-107c97e3ea94": {"model": "lfm2.5:8b", "question_id": "Q05", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
-  "9a53dbc8-d517-45b2-a382-87a2f2cddac7": {"model": "lfm2.5:8b", "question_id": "Q06", "evaluation_status": "evaluated", "judgment": "FAIL", "functional_correctness": "PASS", "instruction_following": "FAIL", "format_compliance": "NOT_APPLICABLE"},
+  "9a53dbc8-d517-45b2-a382-87a2f2cddac7": {"model": "lfm2.5:8b", "question_id": "Q06", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "65509d53-fabf-49de-8277-388c577d0d31": {"model": "lfm2.5:8b", "question_id": "Q07", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "47492d87-aec0-4c4a-bfdf-bf533de2a58d": {"model": "lfm2.5:8b", "question_id": "Q08", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "39960b59-ec27-43b5-9931-0ae802181b48": {"model": "lfm2.5:8b", "question_id": "Q09", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
-  "515b27af-f406-4287-8652-b02e984656e2": {"model": "lfm2.5:8b", "question_id": "Q10", "evaluation_status": "evaluated", "judgment": "FAIL", "functional_correctness": "PASS", "instruction_following": "FAIL", "format_compliance": "FAIL"}
+  "515b27af-f406-4287-8652-b02e984656e2": {"model": "lfm2.5:8b", "question_id": "Q10", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "PASS"}
 },
 "benchmark_v4_20261226_033619.json": {
   "b578cad6-0c1a-4edd-881b-92627f6fd026": {"model": "lfm2.5:8b", "question_id": "Q01", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
@@ -53,11 +53,11 @@
   "82b46e2d-50a7-45cb-8f22-1b9cd4d4fcdd": {"model": "lfm2.5:8b", "question_id": "Q03", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "fa1c0434-4020-4ff8-87b6-2cd88489a868": {"model": "lfm2.5:8b", "question_id": "Q04", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "0a6610ac-15a1-427c-9f69-f9c4cfa5c01e": {"model": "lfm2.5:8b", "question_id": "Q05", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
-  "b8126ca7-37bb-4714-b94c-a0cf1f3f9ecd": {"model": "lfm2.5:8b", "question_id": "Q06", "evaluation_status": "evaluated", "judgment": "FAIL", "functional_correctness": "PASS", "instruction_following": "FAIL", "format_compliance": "NOT_APPLICABLE"},
+  "b8126ca7-37bb-4714-b94c-a0cf1f3f9ecd": {"model": "lfm2.5:8b", "question_id": "Q06", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "faa7b27d-97f9-4b5b-b967-e7fba98607fb": {"model": "lfm2.5:8b", "question_id": "Q07", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "547f46d2-9c2c-40f4-a45f-1d626f89b95f": {"model": "lfm2.5:8b", "question_id": "Q08", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "b6b7b907-0aa7-4276-9133-14688c6a73ca": {"model": "lfm2.5:8b", "question_id": "Q09", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
-  "3fb65c89-438d-4ec3-935b-27b7fb2489c0": {"model": "lfm2.5:8b", "question_id": "Q10", "evaluation_status": "evaluated", "judgment": "FAIL", "functional_correctness": "PASS", "instruction_following": "FAIL", "format_compliance": "FAIL"}
+  "3fb65c89-438d-4ec3-935b-27b7fb2489c0": {"model": "lfm2.5:8b", "question_id": "Q10", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "PASS"}
 },
 "benchmark_v4_20261226_033942.json": {
   "40094872-1752-4555-85f7-446fcf1b3c7a": {"model": "lfm2.5:8b", "question_id": "Q01", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
@@ -65,11 +65,11 @@
   "976f7d8a-4545-4000-a8aa-02d14f923dab": {"model": "lfm2.5:8b", "question_id": "Q03", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "928cfe25-0502-44f0-a094-3e7a67fef9e8": {"model": "lfm2.5:8b", "question_id": "Q04", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "b4bf44b7-38f1-4bc0-a977-13b0110b03d2": {"model": "lfm2.5:8b", "question_id": "Q05", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
-  "426e4cc7-ce4e-4ced-bbb2-1091acf29660": {"model": "lfm2.5:8b", "question_id": "Q06", "evaluation_status": "evaluated", "judgment": "FAIL", "functional_correctness": "PASS", "instruction_following": "FAIL", "format_compliance": "NOT_APPLICABLE"},
+  "426e4cc7-ce4e-4ced-bbb2-1091acf29660": {"model": "lfm2.5:8b", "question_id": "Q06", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "5773e666-648e-4494-9015-c0176e276a3e": {"model": "lfm2.5:8b", "question_id": "Q07", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "cbc93cbb-8da4-4abb-83a6-9f3a60012025": {"model": "lfm2.5:8b", "question_id": "Q08", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "3f9699b6-79b2-461a-908a-e913ff7a83a6": {"model": "lfm2.5:8b", "question_id": "Q09", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
-  "4113fdc1-af1d-4a6a-ac92-76de10d86c58": {"model": "lfm2.5:8b", "question_id": "Q10", "evaluation_status": "evaluated", "judgment": "FAIL", "functional_correctness": "PASS", "instruction_following": "FAIL", "format_compliance": "FAIL"}
+  "4113fdc1-af1d-4a6a-ac92-76de10d86c58": {"model": "lfm2.5:8b", "question_id": "Q10", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "PASS"}
 },
 "benchmark_v4_20261226_034851.json": {
   "6685e829-1625-41bf-95a8-e2a19c20cc69": {"model": "lfm2.5:8b", "question_id": "Q01", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
@@ -77,11 +77,11 @@
   "8d92f667-521e-4ff9-b3b0-1c9018bc3297": {"model": "lfm2.5:8b", "question_id": "Q03", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "bd562691-4a93-491b-ab55-6ec42e509d85": {"model": "lfm2.5:8b", "question_id": "Q04", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "974114aa-5f11-4dbc-9de7-e3161102851d": {"model": "lfm2.5:8b", "question_id": "Q05", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
-  "db5e7413-aa7c-4f42-abc9-65c31fb0bb26": {"model": "lfm2.5:8b", "question_id": "Q06", "evaluation_status": "evaluated", "judgment": "FAIL", "functional_correctness": "PASS", "instruction_following": "FAIL", "format_compliance": "NOT_APPLICABLE"},
+  "db5e7413-aa7c-4f42-abc9-65c31fb0bb26": {"model": "lfm2.5:8b", "question_id": "Q06", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "3138d62a-d11c-49e7-bf60-a4259010d1bd": {"model": "lfm2.5:8b", "question_id": "Q07", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "32922d61-c660-4c22-ad7e-93c762c3c584": {"model": "lfm2.5:8b", "question_id": "Q08", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "c21baf91-e4b4-4461-a30c-31c7cc2f8022": {"model": "lfm2.5:8b", "question_id": "Q09", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
-  "a2f00e6a-5f58-4524-ac6f-4a61fe48f0fd": {"model": "lfm2.5:8b", "question_id": "Q10", "evaluation_status": "evaluated", "judgment": "FAIL", "functional_correctness": "PASS", "instruction_following": "FAIL", "format_compliance": "FAIL"}
+  "a2f00e6a-5f58-4524-ac6f-4a61fe48f0fd": {"model": "lfm2.5:8b", "question_id": "Q10", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "PASS"}
 },
 "benchmark_v4_20261226_035510.json": {
   "5be92ec9-75fe-428e-aacb-46789f2813c7": {"model": "lfm2.5:8b", "question_id": "Q01", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
@@ -89,11 +89,11 @@
   "29924f20-c5b6-41b1-8171-d285eb00e6ea": {"model": "lfm2.5:8b", "question_id": "Q03", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "3c889a07-d720-4850-92d9-e7440f4d38e5": {"model": "lfm2.5:8b", "question_id": "Q04", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "3ca47c50-4e58-4c50-9119-18d0bae8ed76": {"model": "lfm2.5:8b", "question_id": "Q05", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
-  "72cae61f-e293-4b4e-92fe-194f41c804ec": {"model": "lfm2.5:8b", "question_id": "Q06", "evaluation_status": "evaluated", "judgment": "FAIL", "functional_correctness": "PASS", "instruction_following": "FAIL", "format_compliance": "NOT_APPLICABLE"},
+  "72cae61f-e293-4b4e-92fe-194f41c804ec": {"model": "lfm2.5:8b", "question_id": "Q06", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "f5d3507c-05d8-44f1-9e72-910efc67983b": {"model": "lfm2.5:8b", "question_id": "Q07", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "a24b8b56-face-4c55-b442-8a48b20cb0c0": {"model": "lfm2.5:8b", "question_id": "Q08", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "23fd2d99-9bf1-4da6-a1c6-a5482a5ddb78": {"model": "lfm2.5:8b", "question_id": "Q09", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
-  "a4dd03f7-315e-40c9-9f65-91fa66c9e439": {"model": "lfm2.5:8b", "question_id": "Q10", "evaluation_status": "evaluated", "judgment": "FAIL", "functional_correctness": "PASS", "instruction_following": "FAIL", "format_compliance": "FAIL"}
+  "a4dd03f7-315e-40c9-9f65-91fa66c9e439": {"model": "lfm2.5:8b", "question_id": "Q10", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "PASS"}
 },
 "benchmark_v4_20261226_035737.json": {
   "3c457ef7-ef77-49dd-a743-737efe5373b4": {"model": "lfm2.5:8b", "question_id": "Q01", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
@@ -101,11 +101,11 @@
   "224e8a13-2a98-47db-9908-86be41abae4a": {"model": "lfm2.5:8b", "question_id": "Q03", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "f2946c50-ccba-48c8-9e84-85ac366413a8": {"model": "lfm2.5:8b", "question_id": "Q04", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "ce763da6-bb93-4ab4-9b6e-0e597b29181c": {"model": "lfm2.5:8b", "question_id": "Q05", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
-  "5ecc8157-464c-4afb-9c27-5fe967e25439": {"model": "lfm2.5:8b", "question_id": "Q06", "evaluation_status": "evaluated", "judgment": "FAIL", "functional_correctness": "PASS", "instruction_following": "FAIL", "format_compliance": "NOT_APPLICABLE"},
+  "5ecc8157-464c-4afb-9c27-5fe967e25439": {"model": "lfm2.5:8b", "question_id": "Q06", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "6506a7cf-5580-4cf1-906c-eb0487f2215d": {"model": "lfm2.5:8b", "question_id": "Q07", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "1137fec0-0970-4e9f-bf8d-a600e2b61ca3": {"model": "lfm2.5:8b", "question_id": "Q08", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "3f67df42-1118-4c9f-85bc-f17b7040c401": {"model": "lfm2.5:8b", "question_id": "Q09", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
-  "f1aa24dd-1b33-4e33-8ad2-dea896c25e79": {"model": "lfm2.5:8b", "question_id": "Q10", "evaluation_status": "evaluated", "judgment": "FAIL", "functional_correctness": "PASS", "instruction_following": "FAIL", "format_compliance": "FAIL"}
+  "f1aa24dd-1b33-4e33-8ad2-dea896c25e79": {"model": "lfm2.5:8b", "question_id": "Q10", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "PASS"}
 },
 "benchmark_v4_20261226_035846.json": {
   "9f3ff1bc-6129-43de-8789-714e3e6bb2aa": {"model": "lfm2.5:8b", "question_id": "Q01", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
@@ -113,11 +113,11 @@
   "dc955732-e1e5-4548-9e57-3a698fe6b9da": {"model": "lfm2.5:8b", "question_id": "Q03", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "c57adb66-b4a2-4ccc-a6f2-a4432830b510": {"model": "lfm2.5:8b", "question_id": "Q04", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "509815e6-11dc-4ebe-a7b3-dc15e0165c81": {"model": "lfm2.5:8b", "question_id": "Q05", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
-  "f4f32efa-ede4-4325-b3ff-c80730f84df1": {"model": "lfm2.5:8b", "question_id": "Q06", "evaluation_status": "evaluated", "judgment": "FAIL", "functional_correctness": "PASS", "instruction_following": "FAIL", "format_compliance": "NOT_APPLICABLE"},
+  "f4f32efa-ede4-4325-b3ff-c80730f84df1": {"model": "lfm2.5:8b", "question_id": "Q06", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "795a77ea-203a-434e-b906-85ecb8386848": {"model": "lfm2.5:8b", "question_id": "Q07", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "a536709e-b91f-4743-aea0-e1e38be04f87": {"model": "lfm2.5:8b", "question_id": "Q08", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "1e657651-f24e-41cd-886d-1322ef08bdaa": {"model": "lfm2.5:8b", "question_id": "Q09", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
-  "2489b37f-2d94-4659-a3ee-e27003343a7f": {"model": "lfm2.5:8b", "question_id": "Q10", "evaluation_status": "evaluated", "judgment": "FAIL", "functional_correctness": "PASS", "instruction_following": "FAIL", "format_compliance": "FAIL"}
+  "2489b37f-2d94-4659-a3ee-e27003343a7f": {"model": "lfm2.5:8b", "question_id": "Q10", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "PASS"}
 },
 "benchmark_v4_20261226_040008.json": {
   "12b06bed-fc2e-47a7-8117-8f3fe0ecb5e9": {"model": "mimo-v2.6:9b", "question_id": "Q01", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
@@ -147,11 +147,11 @@
   "e743bdf4-301f-455e-b16f-6a4e25d57267": {"model": "lfm2.5:8b", "question_id": "Q03", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "670324e3-118a-4c37-8070-59d0668a6381": {"model": "lfm2.5:8b", "question_id": "Q04", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "f1c5749b-baac-43ba-81f5-e08d11ef02df": {"model": "lfm2.5:8b", "question_id": "Q05", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
-  "8f59b06b-906f-4352-9a25-fd1a5a08a35f": {"model": "lfm2.5:8b", "question_id": "Q06", "evaluation_status": "evaluated", "judgment": "FAIL", "functional_correctness": "PASS", "instruction_following": "FAIL", "format_compliance": "NOT_APPLICABLE"},
+  "8f59b06b-906f-4352-9a25-fd1a5a08a35f": {"model": "lfm2.5:8b", "question_id": "Q06", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "2b03de44-7898-4273-9d30-191ad152a0b8": {"model": "lfm2.5:8b", "question_id": "Q07", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "112ed7ec-7d43-402e-8f0d-58d32714e607": {"model": "lfm2.5:8b", "question_id": "Q08", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
   "7780ee77-e97c-48eb-815b-c307cc703f38": {"model": "lfm2.5:8b", "question_id": "Q09", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
-  "65bccc61-64b9-4fe8-ae4c-bc8d62874948": {"model": "lfm2.5:8b", "question_id": "Q10", "evaluation_status": "evaluated", "judgment": "FAIL", "functional_correctness": "PASS", "instruction_following": "FAIL", "format_compliance": "FAIL"}
+  "65bccc61-64b9-4fe8-ae4c-bc8d62874948": {"model": "lfm2.5:8b", "question_id": "Q10", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "PASS"}
 },
 "benchmark_v4_20261226_205808.json": {
   "48504083-fb44-4ce7-8d75-6f7993ea05e9": {"model": "nemotron-3.5-bolt:e4b", "question_id": "Q01", "evaluation_status": "evaluated", "judgment": "PASS", "functional_correctness": "PASS", "instruction_following": "PASS", "format_compliance": "NOT_APPLICABLE"},
