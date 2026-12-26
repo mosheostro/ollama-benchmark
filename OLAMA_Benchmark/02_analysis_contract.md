@@ -252,11 +252,14 @@ rather than treating an irrelevant dimension as PASS.
   Q09                                 Three concept groups: numbers,
                                       representation, meaning.
 
-  Q10                                 Parse code using Python `ast`;
-                                      validate a function definition and
-                                      return expression that calls `sum`
-                                      on a function argument. Never
-                                      execute generated code.
+  Q10                                 Parse code using Python `ast`; never
+                                      execute it. Accept `return sum(arg)`,
+                                      assign then return, and a simple
+                                      accumulator loop. A non-zero start
+                                      value, a constant returned first, no
+                                      `return`, or text outside the code is
+                                      `FAIL`. Any other structure is
+                                      `MANUAL_REVIEW`.
   -----------------------------------------------------------------------
 
 The question config may be revised to express stronger requirements.

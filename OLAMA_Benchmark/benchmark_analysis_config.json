@@ -166,17 +166,7 @@
     "Q10": {
       "type": "python_function",
       "category": "coding",
-      "allow_code_fences": true,
-      "forbidden_prose_markers": [
-        "approach:",
-        "explanation:",
-        "solution:",
-        "solution code:",
-        "here is",
-        "here's",
-        "this function",
-        "the function"
-      ]
+      "allow_code_fences": true
     }
   }
 }

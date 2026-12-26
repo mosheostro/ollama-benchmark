@@ -846,6 +846,115 @@ def evaluate_uncertainty(response: str, rule: dict) -> dict:
     )
 
 
+# Bodies that provably return the sum of the only argument.
+# $0 is the argument, $1 and $2 are local variables.
+SUM_PATTERNS = {
+    "return sum($0)",
+    "return sum($0, 0)",
+    "return sum($0, start=0)",
+    "$1 = sum($0)\nreturn $1",
+    "$1 = 0\nfor $2 in $0:\n    $1 += $2\nreturn $1",
+    "$1 = 0\nfor $2 in $0:\n    $1 = $1 + $2\nreturn $1",
+    "$1 = 0\nfor $2 in $0:\n    $1 = $2 + $1\nreturn $1",
+}
+
+# Zeros are normalized to 0, so any number left here is a wrong start value.
+WRONG_START_PATTERN = re.compile(
+    r"(?:return|\$1 =) sum\(\$0, (?:start=)?(?!0\))-?[\d.]+\)(?:\nreturn \$1)?"
+)
+
+
+def describe_function_body(function: ast.FunctionDef) -> str:
+    """
+    Write the body with canonical names, without docstring, annotations
+    or comments, so that it can be compared with SUM_PATTERNS.
+    """
+
+    names = {function.args.args[0].arg: "$0"}
+    statements = deepcopy(function.body)
+
+    if ast.get_docstring(function) is not None:
+        statements = statements[1:]
+
+    class Canonical(ast.NodeTransformer):
+
+        def visit_AnnAssign(self, node):
+            if node.value is None:
+                return node
+
+            return self.visit(ast.copy_location(
+                ast.Assign(targets=[node.target], value=node.value),
+                node,
+            ))
+
+        def visit_Name(self, node):
+            if isinstance(node.ctx, ast.Store):
+                names.setdefault(node.id, f"${len(names)}")
+
+            node.id = names.get(node.id, node.id)
+            return node
+
+        def visit_Constant(self, node):
+            if type(node.value) is float and node.value == 0:
+                node.value = 0
+
+            return node
+
+    return "\n".join(
+        ast.unparse(Canonical().visit(statement))
+        for statement in statements
+    )
+
+
+def check_sum_function(function: ast.FunctionDef) -> str:
+    """
+    Return PASS or FAIL when the body is provably right or wrong,
+    otherwise UNKNOWN. The code is never executed.
+    """
+
+    statements = function.body
+
+    if ast.get_docstring(function) is not None:
+        statements = statements[1:]
+
+    if not any(
+        isinstance(node, (ast.Return, ast.Yield, ast.YieldFrom))
+        for node in ast.walk(function)
+    ):
+        return "FAIL"
+
+    first = statements[0]
+
+    if isinstance(first, ast.Return) and (
+        first.value is None
+        or isinstance(first.value, ast.Constant)
+    ):
+        return "FAIL"
+
+    arguments = function.args
+
+    if (
+        function.decorator_list
+        or len(arguments.args) != 1
+        or arguments.posonlyargs
+        or arguments.kwonlyargs
+        or arguments.vararg
+        or arguments.kwarg
+        or arguments.defaults
+    ):
+        return "UNKNOWN"
+
+    body = describe_function_body(function)
+
+    if body in SUM_PATTERNS:
+        return "PASS"
+
+    if WRONG_START_PATTERN.fullmatch(body):
+        return "FAIL"
+
+    return "UNKNOWN"
+
+
 def evaluate_python_function(response: str, rule: dict) -> dict:
     extracted = extract_python_code(response)
 
@@ -901,10 +1010,15 @@ def evaluate_python_function(response: str, rule: dict) -> dict:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
     ]
 
+    imports = [
+        node for node in tree.body
+        if isinstance(node, (ast.Import, ast.ImportFrom))
+    ]
+
     if (
         len(functions) != 1
-        or len(tree.body) != 1
-        or not isinstance(tree.body[0], ast.FunctionDef)
+        or len(tree.body) != 1 + len(imports)
+        or not isinstance(functions[0], ast.FunctionDef)
     ):
         return build_evaluation_result(
             judgment="FAIL",
@@ -935,71 +1049,36 @@ def evaluate_python_function(response: str, rule: dict) -> dict:
             ],
         )
 
-    # 5. Check direct return of sum() over a function argument
+    # 5. Compare the body with known correct and incorrect patterns
 
-    function_arguments = {
-        arg.arg
-        for arg in (
-            function.args.posonlyargs
-            + function.args.args
-            + function.args.kwonlyargs
-        )
-    }
-
-    valid_return_found = False
-
-    for node in function.body:
-
-        if not isinstance(node, ast.Return):
-            continue
-
-        returned_value = node.value
-
-        if not isinstance(returned_value, ast.Call):
-            continue
-
-        if not (
-            isinstance(returned_value.func, ast.Name)
-            and returned_value.func.id == "sum"
-        ):
-            continue
-
-        if not returned_value.args:
-            continue
-
-        first_argument = returned_value.args[0]
-
-        if (
-            isinstance(first_argument, ast.Name)
-            and first_argument.id in function_arguments
-        ):
-            valid_return_found = True
-            break
+    functional_correctness = (
+        "UNKNOWN" if imports
+        else check_sum_function(function)
+    )
 
     evidence.extend([
         f"Function found: {function.name}",
-        f"Function arguments: {sorted(function_arguments)}",
-        f"Direct return of sum(argument): {valid_return_found}",
+        f"Structural check of the body: {functional_correctness}",
     ])
 
-    if not valid_return_found:
+    if functional_correctness == "FAIL":
         return build_evaluation_result(
             judgment="FAIL",
             functional_correctness="FAIL",
             instruction_following="FAIL",
             reason=(
-                "Function must directly return sum() "
-                "of one of its arguments."
+                "The function does not return "
+                "the sum of its argument."
             ),
             evidence=evidence,
         )
 
-    # 7. Check additional text outside code block
+    # 6. Check additional text outside code block
 
     if outside_text.strip():
         return build_evaluation_result(
             judgment="FAIL",
-            functional_correctness="PASS",
+            functional_correctness=functional_correctness,
             instruction_following="FAIL",
             format_compliance="FAIL",
             reason="Additional text was found outside the Python code block.",
@@ -1008,16 +1087,30 @@ def evaluate_python_function(response: str, rule: dict) -> dict:
             ],
         )
 
-    # 8. Check Markdown code fence policy
+    # 7. Check Markdown code fence policy
 
     if has_code_fence and not rule.get("allow_code_fences", False):
         return build_evaluation_result(
             judgment="MINOR_VIOLATION",
-            functional_correctness="PASS",
+            functional_correctness=functional_correctness,
             instruction_following="PASS",
             format_compliance="MINOR_VIOLATION",
             reason="Markdown code fences were used but are not allowed.",
             evidence=evidence,
+        )
+
+    if functional_correctness == "UNKNOWN":
+        return build_evaluation_result(
+            judgment="MANUAL_REVIEW",
+            functional_correctness="UNKNOWN",
+            instruction_following="PASS",
+            format_compliance="PASS",
+            reason=(
+                "The function does not match a known pattern, "
+                "and generated code is never executed."
+            ),
+            evidence=evidence,
+            manual_review_required=True,
         )
 
     return build_evaluation_result(
@@ -2308,12 +2401,6 @@ def normalize_evaluation_config(config: dict) -> dict:
                         f"{question_id}: allow_code_fences "
                         "must be a boolean"
                     )
-
-            if "forbidden_prose_markers" in rule:
-                validate_terms(
-                    rule["forbidden_prose_markers"],
-                    "forbidden_prose_markers",
-                )
 
         else:
             raise ValueError(

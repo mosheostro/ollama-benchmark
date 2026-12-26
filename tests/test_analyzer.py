@@ -318,5 +318,84 @@ class UncertaintyTest(unittest.TestCase):
         )
 
 
+
+class PythonFunctionTest(unittest.TestCase):
+
+    def check(self, expected, *bodies):
+        for body in bodies:
+            code = "def f(xs):\n    " + body.replace("\n", "\n    ")
+            self.check_code(expected, code)
+
+    def check_code(self, expected, *answers):
+        for answer in answers:
+            with self.subTest(answer=answer):
+                self.assertEqual(expected, judge("Q10", answer))
+
+    def test_correct_patterns_pass(self):
+        self.check(
+            "PASS",
+            "return sum(xs)",
+            "return sum(xs, 0)",
+            "return sum(xs, start=0)",
+            '"""Add numbers."""\nreturn sum(xs)',
+            "result = sum(xs)\nreturn result",
+            "result: int = sum(xs)\nreturn result",
+            "total = 0\nfor x in xs:\n    total += x\nreturn total",
+            "total = 0.0\nfor x in xs:\n    total = total + x\nreturn total",
+            "total = 0\nfor x in xs:\n    total = x + total\nreturn total",
+        )
+        self.check_code(
+            "PASS",
+            "```python\ndef f(xs: list[int]) -> int:\n    return sum(xs)\n```",
+        )
+
+    def test_wrong_functions_fail(self):
+        self.check(
+            "FAIL",
+            "return sum(xs, 100)",
+            "return sum(xs, start=1)",
+            "result = sum(xs, 5)\nreturn result",
+            "return 0\nreturn sum(xs)",
+            "return",
+            "print(sum(xs))",
+            "pass",
+        )
+        self.check_code(
+            "FAIL",
+            "def f(xs):\n    return sum(xs",
+            "```python\ndef f(xs):\n    return sum(xs)\n```\nThis adds.",
+        )
+
+    def test_unknown_patterns_need_review(self):
+        self.check(
+            "MANUAL_REVIEW",
+            "xs = []\nreturn sum(xs)",
+            "sum = max\nreturn sum(xs)",
+            "return sum(x for x in xs)",
+            "return sum(xs[1:])",
+            "return sum(xs) + 1",
+            "total = 1\nfor x in xs:\n    total += x\nreturn total",
+            "total = 0\nfor x in xs:\n    total -= x\nreturn total",
+            "total = 0\nfor x in xs:\n    total += 1\nreturn total",
+            "total = 0\nfor x in xs:\n    total += x\n    return total",
+            "if not xs:\n    return 0\nreturn sum(xs)",
+            "def g():\n    return 1\ng()",
+        )
+        self.check_code(
+            "MANUAL_REVIEW",
+            "def f(sum):\n    return sum(sum)",
+            "def f(xs, start=0):\n    return sum(xs, start)",
+            "def f(*xs):\n    return sum(xs)",
+            "@cache\ndef f(xs):\n    return sum(xs)",
+            "from typing import List\ndef f(xs: List[int]):\n    return sum(xs)",
+        )
+
+    def test_extra_text_fails_even_if_the_code_is_unknown(self):
+        self.check_code(
+            "FAIL",
+            "```python\ndef f(xs):\n    return sum(x for x in xs)\n```\nDone.",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
