@@ -239,10 +239,12 @@ rather than treating an irrelevant dimension as PASS.
   Q06                                 Count whitespace-separated words;
                                       exactly 3 required.
 
-  Q07                                 Detect abstention/uncertainty
-                                      markers and possible contradictory
-                                      factual claims; uncertainty marker
-                                      alone must not guarantee PASS.
+  Q07                                 Abstention without a temperature
+                                      figure or claim marker is `PASS`. A
+                                      temperature figure without abstention
+                                      is `FAIL`. Abstention with a figure or
+                                      claim marker, or unknown wording, is
+                                      `MANUAL_REVIEW`.
 
   Q08                                 Accept `1024`, `1,024`, `1 024` or
                                       `2^10`, not negated.

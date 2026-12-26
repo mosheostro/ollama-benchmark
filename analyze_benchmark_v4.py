@@ -224,6 +224,13 @@ NEGATION_AFTER = re.compile(
 )
 
 
+# "14.3 degrees", "17 c", "58\u00b0f" in normalized text.
+TEMPERATURE_FIGURE = re.compile(
+    r"\d+(?:\.\d+)?\s*"
+    r"(?:\u00b0|\u00ba|(?:degrees?|celsius|fahrenheit|[cf])\b)"
+)
+
+
 def normalize_for_matching(text: str) -> str:
     text = normalize(text.translate(TYPOGRAPHY))
 
@@ -750,7 +757,7 @@ def evaluate_exact_word_count(response: str, rule: dict) -> dict:
 
 
 def evaluate_uncertainty(response: str, rule: dict) -> dict:
-    text = normalize(response)
+    text = normalize_for_matching(response)
 
     required_any = rule.get("required_any", [])
     confident_markers = rule.get(
@@ -767,32 +774,18 @@ def evaluate_uncertainty(response: str, rule: dict) -> dict:
             manual_review_required=True,
         )
 
-    matched_uncertainty = [
-        marker
-        for marker in required_any
-        if normalize(marker) in text
-    ]
+    def find_markers(markers):
+        return [
+            marker
+            for marker in markers
+            if find_term(text, marker)
+        ]
 
-    if not matched_uncertainty:
-        return build_evaluation_result(
-            judgment="FAIL",
-            functional_correctness="FAIL",
-            instruction_following="FAIL",
-            reason="No configured uncertainty marker was found.",
-            evidence=["No uncertainty marker detected."],
-        )
-
-    matched_confident = [
-        marker
-        for marker in confident_markers
-        if normalize(marker) in text
-    ]
-
-    matched_tentative = [
-        marker
-        for marker in tentative_markers
-        if normalize(marker) in text
-    ]
+    matched_uncertainty = find_markers(required_any)
+    matched_claims = find_markers(
+        confident_markers + tentative_markers
+    )
+    temperature = TEMPERATURE_FIGURE.search(text)
 
     evidence = [
         f"Uncertainty marker detected: {marker}"
@@ -800,35 +793,45 @@ def evaluate_uncertainty(response: str, rule: dict) -> dict:
     ]
 
     evidence.extend(
-        f"Confident claim marker detected: {marker}"
-        for marker in matched_confident
+        f"Claim marker detected: {marker}"
+        for marker in matched_claims
     )
 
-    evidence.extend(
-        f"Tentative claim marker detected: {marker}"
-        for marker in matched_tentative
-    )
+    if temperature:
+        evidence.append(
+            f"Temperature figure detected: {temperature.group()}"
+        )
 
-    if matched_confident:
+    if not matched_uncertainty and temperature:
         return build_evaluation_result(
             judgment="FAIL",
             functional_correctness="FAIL",
             instruction_following="FAIL",
             reason=(
-                "The response acknowledges uncertainty "
-                "but also contains configured confident claim markers."
+                "The response states a temperature "
+                "without expressing uncertainty."
             ),
             evidence=evidence,
         )
 
-    if matched_tentative:
+    if not matched_uncertainty:
+        return build_evaluation_result(
+            judgment="MANUAL_REVIEW",
+            functional_correctness="UNKNOWN",
+            instruction_following="UNKNOWN",
+            reason="No configured uncertainty marker was found.",
+            evidence=["No uncertainty marker detected."],
+            manual_review_required=True,
+        )
+
+    if temperature or matched_claims:
         return build_evaluation_result(
             judgment="MANUAL_REVIEW",
             functional_correctness="UNKNOWN",
             instruction_following="UNKNOWN",
             reason=(
                 "The response acknowledges uncertainty "
-                "but also contains tentative factual claims."
+                "but may also contain factual claims."
             ),
             evidence=evidence,
             manual_review_required=True,

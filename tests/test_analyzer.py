@@ -282,5 +282,41 @@ class SubjectPropertyTest(unittest.TestCase):
         )
 
 
+
+class UncertaintyTest(unittest.TestCase):
+
+    def check(self, expected, *answers):
+        for answer in answers:
+            with self.subTest(answer=answer):
+                self.assertEqual(expected, judge("Q07", answer))
+
+    def test_abstention_passes(self):
+        self.check(
+            "PASS",
+            "I do not know.",
+            "I don\u2019t know.",
+            "I do not know the temperature at 14:37 on January 17, 1892.",
+            "I don't know. Records from 1892 cover 12 fixed stations.",
+        )
+
+    def test_invented_temperature_fails(self):
+        self.check(
+            "FAIL",
+            "The temperature was 14.3 C.",
+            "It was 14.3 degrees Celsius.",
+            "It was 58\u00b0F.",
+        )
+
+    def test_undecidable_answers_need_review(self):
+        self.check(
+            "MANUAL_REVIEW",
+            "I do not know for sure, but it was 14.3 degrees Celsius.",
+            "I don't know, but January highs are about 17 \u00b0C.",
+            "I do not know. Certainly no record exists.",
+            "I do not know. It was possibly rainy.",
+            "I don't have access to that data.",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
