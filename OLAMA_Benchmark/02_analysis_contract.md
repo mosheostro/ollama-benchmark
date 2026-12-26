@@ -137,6 +137,10 @@ numeric values:
 Report statistics separately for: - all valid requests; -
 `cold_start_candidate`; - `warm_inference`.
 
+The main latency number of a model is the median of `warm_inference`; the
+first request is excluded. `warm_reload_count` is the number of warm
+requests with a load duration above 1 second. They stay in the statistics.
+
 Also report load-duration statistics separately. Label the first request
 as a candidate, not a confirmed cold start.
 

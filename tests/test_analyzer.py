@@ -573,5 +573,52 @@ class InputSelectionTest(unittest.TestCase):
         self.assertIn("ANALYSIS COMPLETE", output)
 
 
+
+class WarmLatencyTest(unittest.TestCase):
+
+    def test_headline_is_the_warm_median(self):
+        records = [
+            make_record(
+                "Paris",
+                number=number,
+                inference_phase=phase,
+                request_latency_seconds=latency,
+                metrics={"load_duration_ns": load},
+            )
+            for number, (phase, latency, load) in enumerate((
+                ("cold_start_candidate", 90.0, 9_000_000_000),
+                ("warm_inference", 1.0, 5_000_000),
+                ("warm_inference", 2.0, 5_000_000),
+                ("warm_inference", 30.0, 9_000_000_000),
+            ))
+        ]
+        latency = analyzer.calculate_latency(records, ["m"])
+        _, summary = evaluate_records(*records)
+        table = printed(
+            analyzer.print_judgment_table, summary, latency, {}
+        )
+
+        self.assertEqual(1, latency["m"]["warm_reload_count"])
+        self.assertRegex(table, r"WARM MED\s+RELOADS")
+        self.assertRegex(table, r" 2\.000\s+1\s")
+
+    def test_saved_mimo_reload_is_counted(self):
+        for name, expected in (
+            ("benchmark_v4_20261226_040008.json", 1),
+            ("benchmark_v4_20261226_040553.json", 0),
+        ):
+            with self.subTest(file=name):
+                results = analyzer.load_json(
+                    analyzer.RESULTS_DIR / name
+                )["results"]
+                latency = analyzer.calculate_latency(
+                    results, ["mimo-v2.6:9b"]
+                )
+                self.assertEqual(
+                    expected,
+                    latency["mimo-v2.6:9b"]["warm_reload_count"],
+                )
+
+
 if __name__ == "__main__":
     unittest.main()

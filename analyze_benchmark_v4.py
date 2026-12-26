@@ -1192,6 +1192,11 @@ def calculate_statistics(values: list[float]) -> dict:
         ),
     }
 
+# Saved load times are either about 0.01 s or several seconds,
+# so the exact threshold is not important.
+RELOAD_THRESHOLD_NS = 1_000_000_000
+
+
 def calculate_latency(
     results: list[dict],
     models: list[str],
@@ -1263,6 +1268,13 @@ def calculate_latency(
                 output[model][metric_name][phase] = (
                     calculate_statistics(values)
                 )
+
+        # A model can be reloaded in the middle of a run.
+        output[model]["warm_reload_count"] = sum(
+            result.get("inference_phase") == "warm_inference"
+            and (get_load_duration(result) or 0) > RELOAD_THRESHOLD_NS
+            for result in model_results
+        )
 
     return output
 
@@ -2113,7 +2125,8 @@ def print_judgment_table(
         f"{'MANUAL':>8}"
         f"{'ANSWERED':>18}"
         f"{'PASS %':>9}"
-        f"{'AVG SEC':>11}"
+        f"{'WARM MED':>11}"
+        f"{'RELOADS':>9}"
         f"{'AVG CHARS':>12}"
     )
 
@@ -2128,12 +2141,14 @@ def print_judgment_table(
 
     for model, values in summary.items():
 
-        request_latency = (
+        warm_median = (
             latency.get(model, {})
             .get("request_latency", {})
-            .get("all", {})
-            .get("average_seconds")
+            .get("warm_inference", {})
+            .get("median_seconds")
         )
+
+        reloads = latency.get(model, {}).get("warm_reload_count", 0)
 
         answered = f"{values['evaluated_total']}/{values['total']}"
 
@@ -2151,7 +2166,8 @@ def print_judgment_table(
             f"{values['MANUAL_REVIEW']:>8}"
             f"{answered:>18}"
             f"{format_value(values['pass_rate_percent']):>9}"
-            f"{format_value(request_latency, 3):>11}"
+            f"{format_value(warm_median, 3):>11}"
+            f"{reloads:>9}"
             f"{format_value(average_chars):>12}"
         )
 
