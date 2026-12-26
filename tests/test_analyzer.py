@@ -101,5 +101,90 @@ class UnansweredTest(unittest.TestCase):
         self.assertRegex(table, r"9/10\s+100\.0")
 
 
+
+class KeywordTest(unittest.TestCase):
+
+    def check(self, expected, question_id, *answers):
+        for answer in answers:
+            with self.subTest(question=question_id, answer=answer):
+                self.assertEqual(expected, judge(question_id, answer))
+
+    def test_wrong_answers_fail(self):
+        self.check("FAIL", "Q01", "RAG is not Retrieval-Augmented Generation.")
+        self.check("FAIL", "Q02", "The capital of France is Lyon, not Paris.")
+        self.check("FAIL", "Q05", "950 documents.", "195", "95.5 documents")
+        self.check(
+            "FAIL", "Q08",
+            "10240 bytes", "1000 bytes, not 1024.", "It is 1024.5",
+        )
+
+    def test_unicode_variants_pass(self):
+        self.check(
+            "PASS", "Q01",
+            "RAG is Retrieval Augmented Generation.",
+            "RAG is Retrieval\u2011Augmented Generation.",
+            "**Retrieval**-Augmented Generation",
+        )
+        self.check(
+            "PASS", "Q08",
+            "1024", "1,024 bytes", "**1024** bytes", "1\u202f024 bytes",
+            "2^10 bytes", "2\u00b9\u2070 bytes",
+            "1 KiB = 1024 bytes, not 1000.",
+        )
+
+    def test_mixed_evidence_needs_review(self):
+        self.check("MANUAL_REVIEW", "Q08", "1024 bytes. No, not 1024.")
+
+    def test_negation_after_term(self):
+        self.check(
+            "MANUAL_REVIEW", "Q02",
+            "Paris is not the capital",
+            "Paris isn't the capital",
+            "Paris isn\u2019t the capital",
+            "Paris is not the capital. Paris is a city.",
+        )
+        self.check("MANUAL_REVIEW", "Q08", "1024 bytes is not correct")
+        self.check(
+            "PASS", "Q02",
+            "Paris, not Lyon.", "The capital is Paris. It is not Lyon.",
+        )
+
+    def test_not_retrieved_is_a_correct_answer(self):
+        self.check(
+            "PASS", "Q05",
+            "95 are not retrieved",
+            "95 documents are not retrieved",
+            "95 documents aren't retrieved",
+            "Documents not retrieved: 95",
+        )
+
+
+class ConceptGroupsTest(unittest.TestCase):
+
+    def test_nonsense_does_not_pass(self):
+        self.assertEqual("FAIL", judge(
+            "Q04", "Retrieval deletes documents and hides information."
+        ))
+        self.assertEqual("MANUAL_REVIEW", judge(
+            "Q09", "Embeddings are numbers that represent the price of a GPU."
+        ))
+
+    def test_all_some_none(self):
+        rule = {"all_of": [["alpha"], ["beta", "gamma"]]}
+        for answer, expected in (
+            ("alphas and gamma", "PASS"),
+            ("alpha only", "MANUAL_REVIEW"),
+            ("the xalpha", "FAIL"),
+            ("not alpha, not beta", "FAIL"),
+        ):
+            with self.subTest(answer=answer):
+                result = analyzer.evaluate_semantic_concepts(answer, rule)
+                self.assertEqual(expected, result["judgment"])
+                self.assertEqual(
+                    expected == "MANUAL_REVIEW",
+                    result["manual_review_required"],
+                )
+
+
 if __name__ == "__main__":
     unittest.main()

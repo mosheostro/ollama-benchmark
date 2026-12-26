@@ -194,14 +194,83 @@ def contains_all(text: str, terms: list[str]) -> bool:
     )
 
 
-def contains_any(text: str, terms: list[str]) -> bool:
-    normalized_text = normalize(text)
+# Typographic variants that must not change a verdict. NFKC is not used
+# on purpose: it would turn a superscript "2^10" into the number 210.
+TYPOGRAPHY = str.maketrans({
+    "\u2018": "'",
+    "\u2019": "'",
+    "\u201c": '"',
+    "\u201d": '"',
+    "\u2010": "-",
+    "\u2011": "-",
+    "\u2012": "-",
+    "\u2013": "-",
+    "\u2014": "-",
+    "\u2212": "-",
+    "*": None,
+    "`": None,
+})
 
-    return any(
-        normalize(term) in normalized_text
-        for term in terms
+NEGATION_BEFORE = re.compile(
+    r"(?:\b(?:not|never|no|cannot)|n't)\s+(?:(?:a|an|the)\s+)?[\"'(]?$"
+)
+
+# "Paris is not", "1024 bytes isn't"; not the contrast in "Paris, not Lyon".
+NEGATION_AFTER = re.compile(
+    r"[\"')]?(?:\s+[a-z]+)?\s+(?:"
+    r"(?:is|are|was|were|do|does|did|has|have|had"
+    r"|can|could|will|would|should)\s+(?:not|never)"
+    r"|cannot|[a-z]+n't)\b"
+)
+
+
+def normalize_for_matching(text: str) -> str:
+    text = normalize(text.translate(TYPOGRAPHY))
+
+    # "retrieval-augmented" and "retrieval augmented" are the same term.
+    text = re.sub(r"(?<=[a-z])-(?=[a-z])", " ", text)
+
+    # Thousands separators: "1,024" is 1024.
+    return re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", text)
+
+
+def find_term(
+    text: str,
+    term: str,
+    whole_word: bool = True,
+    allow_negation_after: bool = False,
+) -> list[str]:
+    """
+    Classify every occurrence of a term in normalized text as
+    'affirmed', 'negated' ("not 1024") or 'doubtful' ("Paris is not").
+    """
+
+    pattern = (
+        r"(?<!\w)(?<!\d\.)"
+        + re.escape(normalize_for_matching(term))
     )
-    
+
+    if whole_word:
+        pattern += r"(?!\w)(?!\.\d)"
+
+    occurrences = []
+
+    for match in re.finditer(pattern, text):
+
+        if NEGATION_BEFORE.search(text[:match.start()]):
+            occurrences.append("negated")
+
+        elif (
+            not allow_negation_after
+            and NEGATION_AFTER.match(text, match.end())
+        ):
+            occurrences.append("doubtful")
+
+        else:
+            occurrences.append("affirmed")
+
+    return occurrences
+
 
 # ============================================================
 # BUILDERS + AUXILIARY 2
@@ -277,8 +346,6 @@ def extract_python_code(response: str) -> dict:
 # ============================================================
 
 def evaluate_keyword(response: str, rule: dict) -> dict:
-    text = normalize(response)
-
     all_of = rule.get("all_of", [])
     any_of = rule.get("any_of", [])
 
@@ -289,61 +356,67 @@ def evaluate_keyword(response: str, rule: dict) -> dict:
             manual_review_required=True,
         )
 
-    matched_all = [
-        term for term in all_of
-        if contains_all(text, [term])
-    ]
+    text = normalize_for_matching(response)
+    allow_negation_after = rule.get("allow_negation_after", False)
 
-    missing_all = [
-        term for term in all_of
-        if term not in matched_all
-    ]
+    # Every all_of term is a requirement of its own;
+    # the any_of terms are alternatives for one requirement.
+    requirements = [[term] for term in all_of]
 
-    matched_any = [
-        term for term in any_of
-        if contains_any(text, [term])
-    ]
+    if any_of:
+        requirements.append(any_of)
 
-    missing_any = (
-        not matched_any
-        if any_of
-        else False
-    )
+    unmet = []
+    unclear = []
+    evidence = []
 
-    evidence = [
-        f"Matched required term: {term}"
-        for term in matched_all
-    ]
+    for terms in requirements:
 
-    evidence.extend(
-        f"Missing required term: {term}"
-        for term in missing_all
-    )
-
-    evidence.extend(
-        f"Matched alternative term: {term}"
-        for term in matched_any
-    )
-
-    if missing_all or missing_any:
-        reason_parts = []
-
-        if missing_all:
-            reason_parts.append(
-                f"Missing required terms: {missing_all}"
+        occurrences = [
+            (term, kind)
+            for term in terms
+            for kind in find_term(
+                text,
+                term,
+                allow_negation_after=allow_negation_after,
             )
+        ]
 
-        if missing_any:
-            reason_parts.append(
-                f"None of the alternative terms found: {any_of}"
-            )
+        kinds = {kind for _, kind in occurrences}
 
+        if kinds <= {"negated"}:
+            unmet.append(terms)
+
+        elif kinds != {"affirmed"}:
+            unclear.append(terms)
+
+        evidence.extend(
+            f"Term '{term}': {kind}"
+            for term, kind in occurrences
+        )
+
+        if not occurrences:
+            evidence.append(f"Missing required term: {terms}")
+
+    if unmet:
         return build_evaluation_result(
             judgment="FAIL",
             functional_correctness="FAIL",
             instruction_following="PASS",
-            reason=" ".join(reason_parts),
+            reason=f"Required terms are missing or negated: {unmet}",
             evidence=evidence,
+        )
+
+    if unclear:
+        return build_evaluation_result(
+            judgment="MANUAL_REVIEW",
+            functional_correctness="UNKNOWN",
+            instruction_following="PASS",
+            reason=(
+                f"Required terms appear in a possible negation: {unclear}"
+            ),
+            evidence=evidence,
+            manual_review_required=True,
         )
 
     return build_evaluation_result(
@@ -357,69 +430,50 @@ def evaluate_keyword(response: str, rule: dict) -> dict:
 
 def evaluate_semantic_concepts(response: str, rule: dict) -> dict:
 
-    text = normalize(response)
-
     all_of = rule.get("all_of", [])
-    any_of = rule.get("any_of", [])
     forbidden_claims = rule.get("forbidden_claims", [])
 
-    if not all_of and not any_of:
+    if not all_of:
         return build_evaluation_result(
             judgment="MANUAL_REVIEW",
             reason="No semantic concept rules were configured.",
             manual_review_required=True,
         )
 
-    matched_all = []
-    missing_all = []
+    text = normalize_for_matching(response)
+
+    matched = []
+    missing = []
 
     for group in all_of:
-        if contains_any(text, group):
-            matched_all.append(group)
+        # Terms match word beginnings: 'vector' also matches 'vectors'.
+        if any(
+            "affirmed" in find_term(
+                text,
+                term,
+                whole_word=False,
+                allow_negation_after=True,
+            )
+            for term in group
+        ):
+            matched.append(group)
         else:
-            missing_all.append(group)
-
-    matched_any = [
-        group
-        for group in any_of
-        if contains_any(text, group)
-    ]
-
-    minimum_groups = rule.get("minimum_groups", 1)
-
-    if (
-        not isinstance(minimum_groups, int)
-        or isinstance(minimum_groups, bool)
-        or minimum_groups < 1
-    ):
-        raise ValueError(
-            "minimum_groups must be a positive integer"
-        )
-
-    if any_of and minimum_groups > len(any_of):
-        raise ValueError(
-            "minimum_groups cannot exceed the number of any_of groups"
-        )
+            missing.append(group)
 
     forbidden_found = [
         claim
         for claim in forbidden_claims
-        if contains_all(text, claim)
+        if contains_all(response, claim)
     ]
 
     evidence = [
-        f"Matched required concept group: {group}"
-        for group in matched_all
+        f"Matched concept group: {group}"
+        for group in matched
     ]
 
     evidence.extend(
-        f"Missing required concept group: {group}"
-        for group in missing_all
-    )
-
-    evidence.extend(
-        f"Matched alternative concept group: {group}"
-        for group in matched_any
+        f"Missing concept group: {group}"
+        for group in missing
     )
 
     evidence.extend(
@@ -427,24 +481,26 @@ def evaluate_semantic_concepts(response: str, rule: dict) -> dict:
         for claim in forbidden_found
     )
 
-    if (
-        missing_all
-        or (
-            any_of
-            and len(matched_any) < minimum_groups
-        )
-    ):
+    if not matched:
         return build_evaluation_result(
             judgment="FAIL",
             functional_correctness="FAIL",
             instruction_following="PASS",
+            reason="None of the required concept groups were found.",
+            evidence=evidence,
+        )
+
+    if missing:
+        return build_evaluation_result(
+            judgment="MANUAL_REVIEW",
+            functional_correctness="UNKNOWN",
+            instruction_following="PASS",
             reason=(
-                f"Missing required groups: {missing_all}. "
-                f"Alternative groups matched: "
-                f"{len(matched_any)}/{len(any_of)}. "
-                f"Minimum required: {minimum_groups}."
+                f"Only {len(matched)} of {len(all_of)} required "
+                f"concept groups were found. Missing: {missing}"
             ),
             evidence=evidence,
+            manual_review_required=True,
         )
 
     if forbidden_found:
@@ -1962,6 +2018,12 @@ def normalize_evaluation_config(config: dict) -> dict:
                 if field in rule:
                     validate_terms(rule[field], field)
 
+            if not isinstance(rule.get("allow_negation_after", False), bool):
+                raise ValueError(
+                    f"{question_id}: allow_negation_after "
+                    "must be a boolean"
+                )
+
         # ----------------------------------------------------
         # SEMANTIC CONCEPTS
         # ----------------------------------------------------
@@ -1969,46 +2031,22 @@ def normalize_evaluation_config(config: dict) -> dict:
 
             if "required_groups" in rule:
 
-                if "all_of" in rule or "any_of" in rule:
+                if "all_of" in rule:
                     raise ValueError(
                         f"{question_id}: 'required_groups' "
-                        "cannot be combined with 'all_of' or 'any_of'"
+                        "cannot be combined with 'all_of'"
                     )
 
-                if "minimum_groups" in rule:
-                    rule["any_of"] = rule.pop("required_groups")
-                else:
-                    rule["all_of"] = rule.pop("required_groups")
+                rule["all_of"] = rule.pop("required_groups")
 
-            for field in ("all_of", "any_of"):
-                if field in rule:
-                    validate_groups(rule[field], field)
+            if "all_of" in rule:
+                validate_groups(rule["all_of"], "all_of")
 
             if "forbidden_claims" in rule:
                 validate_groups(
                     rule["forbidden_claims"],
                     "forbidden_claims",
                 )
-
-            if "minimum_groups" in rule:
-                minimum_groups = rule["minimum_groups"]
-                any_of = rule.get("any_of", [])
-
-                if (
-                    not isinstance(minimum_groups, int)
-                    or isinstance(minimum_groups, bool)
-                    or minimum_groups < 1
-                ):
-                    raise ValueError(
-                        f"{question_id}: minimum_groups "
-                        "must be a positive integer"
-                    )
-
-                if not any_of or minimum_groups > len(any_of):
-                    raise ValueError(
-                        f"{question_id}: minimum_groups cannot "
-                        "exceed the number of any_of groups"
-                    )
 
         # ----------------------------------------------------
         # UNCERTAINTY

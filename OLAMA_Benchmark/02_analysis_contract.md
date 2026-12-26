@@ -190,6 +190,19 @@ rather than treating an irrelevant dimension as PASS.
 -   If a rule is ambiguous, contradictory, or insufficient for a
     reliable automated judgment, return `MANUAL_REVIEW`.
 
+### Term matching
+
+-   Case, curly quotes, Unicode hyphens and spaces, thousands separators,
+    `*` and backticks do not affect matching. A hyphen between letters
+    equals a space.
+-   Keyword terms match whole words and whole numbers: `95` does not match
+    `950`. Concept terms match word beginnings: `vector` matches `vectors`.
+-   A term right after a negator ("not 1024") is negated and does not count.
+-   A keyword followed by a negated verb ("Paris is not the capital") gives
+    `MANUAL_REVIEW`, unless the rule sets `allow_negation_after`.
+-   Concept groups: words inside a group are alternatives. All groups found
+    is `PASS`, none is `FAIL`, some is `MANUAL_REVIEW`.
+
 ### Required evaluator behavior for current questions
 
   -----------------------------------------------------------------------
@@ -205,14 +218,13 @@ rather than treating an irrelevant dimension as PASS.
                                       immutability; detect configured
                                       false claims about duplicates.
 
-  Q04                                 Evaluate configured semantic
-                                      concept groups; group semantics
-                                      must distinguish `all_of` from
-                                      `any_of`.
+  Q04                                 Three concept groups: finding,
+                                      relevance, use by the model.
 
   Q05                                 Check numerical result `95` in
                                       context; avoid accepting an
-                                      unrelated occurrence of 95.
+                                      unrelated occurrence of 95. "95 are
+                                      not retrieved" is correct.
 
   Q06                                 Count whitespace-separated words;
                                       exactly 3 required.
@@ -222,13 +234,11 @@ rather than treating an irrelevant dimension as PASS.
                                       factual claims; uncertainty marker
                                       alone must not guarantee PASS.
 
-  Q08                                 Accept `1024` or `1,024` with
-                                      appropriate context.
+  Q08                                 Accept `1024`, `1,024`, `1 024` or
+                                      `2^10`, not negated.
 
-  Q09                                 Evaluate configured embedding
-                                      concepts with explicit group logic;
-                                      uncertain lexical matches may
-                                      require review.
+  Q09                                 Three concept groups: numbers,
+                                      representation, meaning.
 
   Q10                                 Parse code using Python `ast`;
                                       validate a function definition and

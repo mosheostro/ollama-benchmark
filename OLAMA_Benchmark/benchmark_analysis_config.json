@@ -1,5 +1,5 @@
 {
-  "config_version": "1.0",
+  "config_version": "1.1",
   "evaluation": {
     "statuses": [
       "PASS",
@@ -63,20 +63,32 @@
       "category": "rag",
       "required_groups": [
         [
-          "retrieve"
+          "find",
+          "fetch",
+          "search",
+          "locate",
+          "identify",
+          "retrieve",
+          "select",
+          "gather",
+          "look up"
         ],
         [
           "relevant",
-          "documents"
+          "related",
+          "pertinent",
+          "matching",
+          "appropriate"
         ],
         [
-          "context"
-        ],
-        [
-          "information"
+          "ground",
+          "generat",
+          "response",
+          "answer",
+          "language model",
+          "llm"
         ]
-      ],
-      "minimum_groups": 2
+      ]
     },
 
     "Q05": {
@@ -84,7 +96,8 @@
       "category": "reasoning",
       "required_all": [
         "95"
-      ]
+      ],
+      "allow_negation_after": true
     },
 
     "Q06": {
@@ -124,7 +137,9 @@
       "category": "factual",
       "required_any": [
         "1024",
-        "1,024"
+        "1 024",
+        "2^10",
+        "2¹⁰"
       ]
     },
 
@@ -134,20 +149,28 @@
       "required_groups": [
         [
           "vector",
-          "numerical",
-          "numbers"
+          "number",
+          "numeric",
+          "coordinate"
         ],
         [
-          "representation",
-          "represent"
+          "represent",
+          "capture",
+          "convert",
+          "turn",
+          "map",
+          "translat",
+          "encod",
+          "transform"
         ],
         [
           "meaning",
           "semantic",
-          "relationship"
+          "similar",
+          "relationship",
+          "related"
         ]
-      ],
-      "minimum_groups": 2
+      ]
     },
 
     "Q10": {
