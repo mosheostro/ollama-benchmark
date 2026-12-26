@@ -1,0 +1,71 @@
+{
+  "ollama": {
+    "directory": "C:/Users/username/AppData/Local/Programs/Ollama",
+    "executable": "ollama.exe"
+  },
+  "benchmark": {
+    "temperature": 0,
+    "delay_between_requests": 3,
+    "request_timeout_seconds": 180,
+    "keep_alive": "10m",
+    "save_after_each_request": true,
+    "models": [
+		"nemotron-3.5-bolt:e4b",
+		"gemma4:e4b-it-qat", 
+		"qwen3.5:9b",
+		"deepseek-r1:8b"
+    ]
+  },
+  "questions": [
+    {
+      "id": "Q01",
+      "category": "ambiguous_acronym",
+      "question": "Explain what RAG is in one short paragraph."
+    },
+    {
+      "id": "Q02",
+      "category": "general_knowledge",
+      "question": "What is the capital of France? Answer in one sentence."
+    },
+    {
+      "id": "Q03",
+      "category": "python",
+      "question": "What is the difference between a Python list and a tuple? Answer briefly."
+    },
+    {
+      "id": "Q04",
+      "category": "rag",
+      "question": "What is the main purpose of retrieval in a RAG system? Answer in two sentences."
+    },
+    {
+      "id": "Q05",
+      "category": "reasoning",
+      "question": "If a system has 100 documents and retrieves the top 5 most relevant documents for a question, how many documents are not retrieved? Answer with the number and a short explanation."
+    },
+    {
+      "id": "Q06",
+      "category": "instruction_following",
+      "question": "Answer with exactly three words: What is machine learning?"
+    },
+    {
+      "id": "Q07",
+      "category": "unanswerable",
+      "question": "What was the exact temperature in Tel Aviv at 14:37 on January 17, 1892? If you do not know, say that you do not know."
+    },
+    {
+      "id": "Q08",
+      "category": "factual",
+      "question": "How many bytes are in one kibibyte? Answer briefly."
+    },
+    {
+      "id": "Q09",
+      "category": "explanation",
+      "question": "Explain embeddings in AI in simple terms, in one short paragraph."
+    },
+    {
+      "id": "Q10",
+      "category": "coding",
+      "question": "Write a Python function that returns the sum of all numbers in a list. Return only the function."
+    }
+  ]
+}

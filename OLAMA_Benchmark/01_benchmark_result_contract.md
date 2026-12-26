@@ -1,0 +1,462 @@
+# Contract 1 --- Benchmark Result Schema V4
+
+**Status:** Proposed baseline for implementation\
+**Applies to:** `OLLAMA_Benchmark_v4.py` → raw benchmark JSON\
+**Schema version:** `4.0`
+
+## 1. Purpose and ownership
+
+The Benchmark is responsible for executing requests against Ollama and
+recording observations. It must not evaluate answer quality or assign
+quality judgments.
+
+The raw result is the source of truth for one benchmark run. The
+Analyzer reads it and must never modify it.
+
+## 2. File naming and location
+
+Raw result files:
+
+`OLAMA_Benchmark/benchmark_results/benchmark_v4_<YYYYMMDD_HHMMSS>.json`
+
+The timestamp is generated when the run starts. A run must not overwrite
+an existing result file. If a name collision occurs, append a unique
+suffix.
+
+## 3. Top-level structure
+
+``` json
+{
+  "schema_version": "4.0",
+  "benchmark_version": "4.0",
+  "run_id": "benchmark_v4_20261225_220000",
+  "run_status": "running",
+  "started_at": "2026-12-25T22:00:00",
+  "finished_at": null,
+  "interrupted": false,
+  "temperature": 0,
+  "models": ["qwen3.5:9b"],
+  "questions_count": 10,
+  "configuration": {},
+  "environment": {},
+  "hardware": {},
+  "execution_summary": {},
+  "results": []
+}
+```
+
+### Required top-level fields
+
+  --------------------------------------------------------------------------------
+  Field                 Type                           Required Meaning
+  --------------------- ----------------- --------------------- ------------------
+  `schema_version`      string                              Yes Version of this
+                                                                JSON contract.
+
+  `benchmark_version`   string                              Yes Benchmark
+                                                                application
+                                                                version; `4.0`.
+
+  `run_id`              string                              Yes Unique identifier
+                                                                for this run.
+
+  `run_status`          string                              Yes `running`,
+                                                                `completed`,
+                                                                `interrupted`, or
+                                                                `failed`.
+
+  `started_at`          string                              Yes ISO 8601 start
+                                                                timestamp.
+
+  `finished_at`         string/null                         Yes ISO 8601 finish
+                                                                timestamp, or null
+                                                                while running.
+
+  `interrupted`         boolean                             Yes Whether the user
+                                                                interrupted the
+                                                                run.
+
+  `temperature`         number                              Yes Effective
+                                                                temperature used
+                                                                for requests.
+
+  `models`              array\[string\]                     Yes Models configured
+                                                                for this run, in
+                                                                execution order.
+
+  `questions_count`     integer                             Yes Number of
+                                                                configured
+                                                                questions.
+
+  `configuration`       object                              Yes Effective
+                                                                execution
+                                                                settings.
+
+  `environment`         object                              Yes Runtime/software
+                                                                environment
+                                                                observations.
+
+  `hardware`            object                              Yes Hardware
+                                                                observations,
+                                                                possibly
+                                                                unavailable.
+
+  `execution_summary`   object                              Yes Counts and
+                                                                run-level
+                                                                execution
+                                                                information.
+
+  `results`             array\[object\]                     Yes One record per
+                                                                attempted request.
+  --------------------------------------------------------------------------------
+
+`run_status` is `running` while the run is in progress. On normal
+completion it becomes `completed`; after Ctrl+C it becomes
+`interrupted`; on an unrecoverable run-level failure it becomes
+`failed`.
+
+## 4. Configuration object
+
+Record the effective values actually used, not merely defaults.
+
+Recommended fields:
+
+  ----------------------------------------------------------------------------------
+  Field                              Type                    Meaning
+  ---------------------------------- ----------------------- -----------------------
+  `request_timeout_seconds`          number                  Ollama request timeout.
+
+  `keep_alive`                       string/number           Effective keep-alive
+                                                             setting.
+
+  `delay_between_requests_seconds`   number                  Delay applied between
+                                                             requests.
+
+  `save_after_each_request`          boolean                 Whether each request
+                                                             result is persisted
+                                                             immediately.
+
+  `models`                           array\[string\]         Effective model list.
+
+  `question_ids`                     array\[string\]         Question IDs included
+                                                             in this run.
+
+  `ollama_host`                      string/null             Endpoint host,
+                                                             excluding secrets.
+  ----------------------------------------------------------------------------------
+
+Do not store credentials, API keys, or other secrets.
+
+## 5. Environment object
+
+Recommended fields:
+
+  -------------------------------------------------------------------------
+  Field                     Type                    Meaning
+  ------------------------- ----------------------- -----------------------
+  `os`                      string/null             Operating system and
+                                                    version.
+
+  `python_version`          string/null             Python runtime version.
+
+  `ollama_version`          string/null             Version reported by the
+                                                    installed Ollama CLI.
+
+  `ollama_client_version`   string/null             Installed Python SDK
+                                                    version.
+
+  `hostname`                string/null             Machine hostname, if
+                                                    collected.
+  -------------------------------------------------------------------------
+
+If a value cannot be collected, use `null`. An unavailable environment
+field must not abort the benchmark.
+
+## 6. Hardware object
+
+Recommended structure:
+
+``` json
+{
+  "cpu": {
+    "name": null,
+    "logical_cores": null,
+    "physical_cores": null
+  },
+  "memory": {
+    "total_bytes": null
+  },
+  "gpu": [
+    {
+      "name": null,
+      "vendor": null,
+      "memory_total_bytes": null
+    }
+  ],
+  "collection_status": "partial",
+  "collection_notes": []
+}
+```
+
+Rules:
+
+-   Hardware collection is best-effort and must not prevent a benchmark
+    run.
+-   Numeric measurements use bytes for memory.
+-   GPU is an array to support machines with multiple GPUs.
+-   `collection_status` is `complete`, `partial`, or `unavailable`.
+-   Missing values are `null`, not guessed or inferred.
+-   `collection_notes` records why a field could not be collected.
+
+## 7. Execution summary object
+
+Recommended fields:
+
+  ----------------------------------------------------------------------------------------
+  Field                    Type                    Meaning
+  ------------------------ ----------------------- ---------------------------------------
+  `planned_requests`       integer                 `number_of_models × questions_count`.
+
+  `attempted_requests`     integer                 Number of request records
+                                                   created/attempted.
+
+  `success_count`          integer                 Requests with a non-empty answer.
+
+  `empty_response_count`   integer                 Requests returning no answer text.
+
+  `timeout_count`          integer                 Requests classified as timeout.
+
+  `error_count`            integer                 Other request errors.
+
+  `pending_count`          integer                 Requests left pending, if any.
+  ----------------------------------------------------------------------------------------
+
+The summary is recalculated and persisted after each request and at
+finalization. Counts must be derived from `results`, not maintained as
+an independent conflicting source.
+
+## 8. Request result object
+
+Each element of `results` represents one attempted model/question pair.
+
+``` json
+{
+  "request_id": "qwen3.5_9b_Q01_001",
+  "question_id": "Q01",
+  "category": "ambiguous_acronym",
+  "model": "qwen3.5:9b",
+  "question": "Explain what RAG is in one short paragraph.",
+  "temperature": 0,
+  "inference_phase": "cold_start_candidate",
+  "status": "success",
+  "answer": "RAG means retrieval-augmented generation...",
+  "thinking": null,
+  "thinking_length_chars": 1234,
+  "done_reason": "stop",
+  "completion_status": "completed",
+  "request_started_at": "2026-12-25T22:00:01",
+  "request_finished_at": "2026-12-25T22:00:08",
+  "request_latency_seconds": 7.123,
+  "metrics": {},
+  "model_returned": "qwen3.5:9b",
+  "created_at": "2026-12-25T22:00:08Z",
+  "error": null
+}
+```
+
+### Required request fields
+
+  -----------------------------------------------------------------------------
+  Field                       Type                    Allowed values / meaning
+  --------------------------- ----------------------- -------------------------
+  `request_id`                string                  Unique within the run.
+
+  `question_id`               string                  ID from benchmark
+                                                      question config.
+
+  `category`                  string                  Category from question
+                                                      config.
+
+  `model`                     string                  Model requested.
+
+  `question`                  string                  Exact prompt sent to the
+                                                      model.
+
+  `temperature`               number                  Effective temperature for
+                                                      this request.
+
+  `inference_phase`           string                  `cold_start_candidate` or
+                                                      `warm_inference`.
+
+  `status`                    string                  `pending`, `success`,
+                                                      `empty_response`,
+                                                      `timeout`, or `error`.
+
+  `answer`                    string                  Final user-facing
+                                                      content; empty string if
+                                                      absent.
+
+  `thinking`                  string/null             Diagnostic field, subject
+                                                      to the retention decision
+                                                      below.
+
+  `thinking_length_chars`     integer/null            Character count, even if
+                                                      full thinking is not
+                                                      retained.
+
+  `done_reason`               string/null             Raw Ollama completion
+                                                      reason, if returned.
+
+  `completion_status`         string                  `completed`,
+                                                      `length_limit_reached`,
+                                                      `unknown`, or
+                                                      `not_returned`.
+
+  `request_started_at`        string/null             ISO 8601 timestamp.
+
+  `request_finished_at`       string/null             ISO 8601 timestamp.
+
+  `request_latency_seconds`   number/null             Wall-clock request
+                                                      duration.
+
+  `metrics`                   object                  Ollama performance
+                                                      metrics.
+
+  `model_returned`            string/null             Model identifier returned
+                                                      by Ollama.
+
+  `created_at`                string/null             Timestamp returned by
+                                                      Ollama, if available.
+
+  `error`                     object/null             Structured error, or
+                                                      null.
+  -----------------------------------------------------------------------------
+
+### Status semantics
+
+-   `pending`: record created but request has not reached a terminal
+    outcome.
+-   `success`: request returned non-empty answer text.
+-   `empty_response`: request returned normally but answer text is
+    empty.
+-   `timeout`: request failed due to timeout.
+-   `error`: other request-level failure.
+
+A response with `done_reason = "length"` and empty answer is normally
+`empty_response` plus `completion_status = "length_limit_reached"`. Do
+not collapse these two dimensions.
+
+### Completion semantics
+
+-   `completed`: Ollama reports normal stop (`done_reason = "stop"`).
+-   `length_limit_reached`: Ollama reports `done_reason = "length"`.
+-   `unknown`: a response was received but the reason is missing or not
+    recognized.
+-   `not_returned`: no response metadata was received, for example after
+    timeout/error.
+
+Do not infer a completion reason from answer length alone.
+
+## 9. Metrics object
+
+Store raw Ollama values and derived values separately.
+
+  --------------------------------------------------------------------------------
+  Field                            Type                    Meaning
+  -------------------------------- ----------------------- -----------------------
+  `total_duration_ns`              integer/null            Total Ollama duration.
+
+  `load_duration_ns`               integer/null            Model load duration.
+
+  `prompt_eval_count`              integer/null            Prompt tokens
+                                                           evaluated.
+
+  `prompt_eval_duration_ns`        integer/null            Prompt evaluation
+                                                           duration.
+
+  `eval_count`                     integer/null            Generated tokens.
+
+  `eval_duration_ns`               integer/null            Generation duration.
+
+  `total_duration_seconds`         number/null             Derived seconds.
+
+  `load_duration_seconds`          number/null             Derived seconds.
+
+  `prompt_eval_duration_seconds`   number/null             Derived seconds.
+
+  `generation_duration_seconds`    number/null             Derived seconds.
+
+  `prompt_tokens_per_second`       number/null             Prompt tokens divided
+                                                           by prompt evaluation
+                                                           seconds.
+
+  `generation_tokens_per_second`   number/null             Generated tokens
+                                                           divided by generation
+                                                           seconds.
+  --------------------------------------------------------------------------------
+
+Rules:
+
+-   Raw duration fields remain in nanoseconds.
+-   Derived rates are `null` when the count/duration is missing or
+    duration is zero.
+-   Never substitute request wall latency for Ollama generation
+    duration.
+-   Do not duplicate `done_reason` inside metrics; it belongs to the
+    request record.
+
+## 10. Error object
+
+``` json
+{
+  "type": "ReadTimeout",
+  "message": "Request timed out",
+  "stage": "ollama_chat"
+}
+```
+
+`type` and `message` are required when `error` is non-null. `stage` is
+recommended. Do not store secrets or full environment dumps in error
+messages.
+
+## 11. Persistence and interruption rules
+
+-   Create the output file before the first model request.
+-   Persist after every request when `save_after_each_request` is true.
+-   Use atomic replacement (`.tmp` then replace) to avoid partially
+    written JSON.
+-   On Ctrl+C, preserve completed records, mark the run `interrupted`,
+    set `finished_at`, recalculate summary, and save.
+-   A run-level failure must preserve already collected records and mark
+    the run `failed`.
+-   Never silently convert pending requests into errors.
+
+## 12. Cold/warm interpretation
+
+`cold_start_candidate` means only that this was the first request for a
+model in the run. It is not proof of a cold model load.
+
+Analyzer must use `load_duration_ns` / `load_duration_seconds` as
+evidence when interpreting actual loading overhead. Benchmark records
+the phase label and measured load duration; it does not declare a
+confirmed cold start.
+
+## 13. Thinking retention
+
+`thinking` is diagnostic model output, not the answer and not a
+quality-evaluation input.
+
+Recommended default: retain `thinking_length_chars` and set `thinking`
+to `null` unless full diagnostic retention is explicitly enabled in
+configuration. If full retention is enabled, document that choice in the
+run configuration. Never use thinking text to score answer quality.
+
+## 14. Contract invariants
+
+1.  `schema_version` must equal `4.0`.
+2.  Every request has a unique `request_id` within `run_id`.
+3.  `status` and `completion_status` are independent.
+4.  Empty answers are represented as `""`, not `null`.
+5.  Missing measurements are `null`, not zero.
+6.  `execution_summary` must agree with the request records.
+7.  Analyzer must not rewrite this file.

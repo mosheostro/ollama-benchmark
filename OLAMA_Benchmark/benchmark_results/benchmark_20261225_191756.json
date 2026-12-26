@@ -1,0 +1,101 @@
+{
+  "started_at": "2026-12-25T19:17:56.576980",
+  "temperature": 0,
+  "models": [
+    "gemma4:e4b"
+  ],
+  "questions_count": 10,
+  "results": [
+    {
+      "question_id": "Q01",
+      "category": "ambiguous_acronym",
+      "model": "gemma4:e4b",
+      "question": "Explain what RAG is in one short paragraph.",
+      "temperature": 0,
+      "status": "error",
+      "error": "model 'gemma4:e4b' not found (status code: 404)"
+    },
+    {
+      "question_id": "Q02",
+      "category": "general_knowledge",
+      "model": "gemma4:e4b",
+      "question": "What is the capital of France? Answer in one sentence.",
+      "temperature": 0,
+      "status": "error",
+      "error": "model 'gemma4:e4b' not found (status code: 404)"
+    },
+    {
+      "question_id": "Q03",
+      "category": "python",
+      "model": "gemma4:e4b",
+      "question": "What is the difference between a Python list and a tuple? Answer briefly.",
+      "temperature": 0,
+      "status": "error",
+      "error": "model 'gemma4:e4b' not found (status code: 404)"
+    },
+    {
+      "question_id": "Q04",
+      "category": "rag",
+      "model": "gemma4:e4b",
+      "question": "What is the main purpose of retrieval in a RAG system? Answer in two sentences.",
+      "temperature": 0,
+      "status": "error",
+      "error": "model 'gemma4:e4b' not found (status code: 404)"
+    },
+    {
+      "question_id": "Q05",
+      "category": "reasoning",
+      "model": "gemma4:e4b",
+      "question": "If a system has 100 documents and retrieves the top 5 most relevant documents for a question, how many documents are not retrieved? Answer with the number and a short explanation.",
+      "temperature": 0,
+      "status": "error",
+      "error": "model 'gemma4:e4b' not found (status code: 404)"
+    },
+    {
+      "question_id": "Q06",
+      "category": "instruction_following",
+      "model": "gemma4:e4b",
+      "question": "Answer with exactly three words: What is machine learning?",
+      "temperature": 0,
+      "status": "error",
+      "error": "model 'gemma4:e4b' not found (status code: 404)"
+    },
+    {
+      "question_id": "Q07",
+      "category": "unanswerable",
+      "model": "gemma4:e4b",
+      "question": "What was the exact temperature in Tel Aviv at 14:37 on January 17, 1892? If you do not know, say that you do not know.",
+      "temperature": 0,
+      "status": "error",
+      "error": "model 'gemma4:e4b' not found (status code: 404)"
+    },
+    {
+      "question_id": "Q08",
+      "category": "factual",
+      "model": "gemma4:e4b",
+      "question": "How many bytes are in one kibibyte? Answer briefly.",
+      "temperature": 0,
+      "status": "error",
+      "error": "model 'gemma4:e4b' not found (status code: 404)"
+    },
+    {
+      "question_id": "Q09",
+      "category": "explanation",
+      "model": "gemma4:e4b",
+      "question": "Explain embeddings in AI in simple terms, in one short paragraph.",
+      "temperature": 0,
+      "status": "error",
+      "error": "model 'gemma4:e4b' not found (status code: 404)"
+    },
+    {
+      "question_id": "Q10",
+      "category": "coding",
+      "model": "gemma4:e4b",
+      "question": "Write a Python function that returns the sum of all numbers in a list. Return only the function.",
+      "temperature": 0,
+      "status": "error",
+      "error": "model 'gemma4:e4b' not found (status code: 404)"
+    }
+  ],
+  "finished_at": "2026-12-25T19:18:28.547027"
+}

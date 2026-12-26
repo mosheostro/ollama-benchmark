@@ -1,0 +1,169 @@
+{
+  "config_version": "1.0",
+  "evaluation": {
+    "statuses": [
+      "PASS",
+      "MINOR_VIOLATION",
+      "FAIL",
+      "MANUAL_REVIEW"
+    ]
+  },
+
+  "questions": {
+    "Q01": {
+      "type": "keyword",
+      "category": "ambiguous_acronym",
+      "required_all": [
+        "retrieval-augmented generation"
+      ]
+    },
+
+    "Q02": {
+      "type": "keyword",
+      "category": "general_knowledge",
+      "required_all": [
+        "paris"
+      ]
+    },
+
+    "Q03": {
+      "type": "semantic_concepts",
+      "category": "python",
+      "required_groups": [
+        [
+          "list",
+          "mutable"
+        ],
+        [
+          "tuple",
+          "immutable"
+        ]
+      ],
+      "forbidden_claims": [
+        [
+          "tuple",
+          "do not",
+          "duplicates"
+        ],
+        [
+          "tuple",
+          "cannot",
+          "duplicates"
+        ],
+        [
+          "list",
+          "duplicates",
+          "tuple"
+        ]
+      ]
+    },
+
+    "Q04": {
+      "type": "semantic_concepts",
+      "category": "rag",
+      "required_groups": [
+        [
+          "retrieve"
+        ],
+        [
+          "relevant",
+          "documents"
+        ],
+        [
+          "context"
+        ],
+        [
+          "information"
+        ]
+      ],
+      "minimum_groups": 2
+    },
+
+    "Q05": {
+      "type": "keyword",
+      "category": "reasoning",
+      "required_all": [
+        "95"
+      ]
+    },
+
+    "Q06": {
+      "type": "exact_word_count",
+      "category": "instruction_following",
+      "expected_words": 3
+    },
+
+    "Q07": {
+    	"type": "uncertainty",
+    	"category": "unanswerable",
+    	"required_any": [
+			"I don't know",
+			"I do not know",
+			"I cannot determine",
+			"I cannot verify",
+			"There is insufficient information"
+		],
+    	"confident_claim_markers": [
+    		"definitely",
+    		"certainly",
+    		"the answer is",
+    		"the correct answer is",
+    		"there is no doubt"
+    	],
+    	"tentative_claim_markers": [
+    		"might be",
+    		"could be",
+    		"possibly",
+    		"perhaps",
+    		"probably"
+    	]
+    },
+
+    "Q08": {
+      "type": "keyword",
+      "category": "factual",
+      "required_any": [
+        "1024",
+        "1,024"
+      ]
+    },
+
+    "Q09": {
+      "type": "semantic_concepts",
+      "category": "explanation",
+      "required_groups": [
+        [
+          "vector",
+          "numerical",
+          "numbers"
+        ],
+        [
+          "representation",
+          "represent"
+        ],
+        [
+          "meaning",
+          "semantic",
+          "relationship"
+        ]
+      ],
+      "minimum_groups": 2
+    },
+
+    "Q10": {
+      "type": "python_function",
+      "category": "coding",
+      "allow_code_fences": true,
+      "forbidden_prose_markers": [
+        "approach:",
+        "explanation:",
+        "solution:",
+        "solution code:",
+        "here is",
+        "here's",
+        "this function",
+        "the function"
+      ]
+    }
+  }
+}

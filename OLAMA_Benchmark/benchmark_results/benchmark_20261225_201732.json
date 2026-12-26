@@ -1,0 +1,111 @@
+{
+  "started_at": "2026-12-25T20:17:32.239468",
+  "temperature": 0,
+  "models": [
+    "nemotron-3.5-bolt:e4b"
+  ],
+  "questions_count": 10,
+  "results": [
+    {
+      "question_id": "Q01",
+      "category": "ambiguous_acronym",
+      "model": "nemotron-3.5-bolt:e4b",
+      "question": "Explain what RAG is in one short paragraph.",
+      "temperature": 0,
+      "answer": "RAG (Retrieval-Augmented Generation) is a technique that enhances Large Language Models (LLMs) by allowing them to access and utilize external, up-to-date, or proprietary knowledge bases before generating a response. Instead of relying solely on the knowledge embedded during training, RAG first retrieves relevant documents or data snippets based on the user's query, and then feeds this context to the LLM, enabling it to provide more accurate, grounded, and verifiable answers while significantly reducing the risk of \"hallucinations.\"",
+      "latency_seconds": 1.821,
+      "status": "success"
+    },
+    {
+      "question_id": "Q02",
+      "category": "general_knowledge",
+      "model": "nemotron-3.5-bolt:e4b",
+      "question": "What is the capital of France? Answer in one sentence.",
+      "temperature": 0,
+      "answer": "The capital of France is Paris.",
+      "latency_seconds": 0.366,
+      "status": "success"
+    },
+    {
+      "question_id": "Q03",
+      "category": "python",
+      "model": "nemotron-3.5-bolt:e4b",
+      "question": "What is the difference between a Python list and a tuple? Answer briefly.",
+      "temperature": 0,
+      "answer": "**Lists** are **mutable** (can be changed after creation, e.g., adding, removing elements).\n**Tuples** are **immutable** (cannot be changed after creation).\n\n*(Lists use `[]`, tuples use `()`.)*",
+      "latency_seconds": 1.69,
+      "status": "success"
+    },
+    {
+      "question_id": "Q04",
+      "category": "rag",
+      "model": "nemotron-3.5-bolt:e4b",
+      "question": "What is the main purpose of retrieval in a RAG system? Answer in two sentences.",
+      "temperature": 0,
+      "answer": "The main purpose of retrieval is to fetch relevant, up-to-date, or proprietary information from an external knowledge base based on the user's query. This retrieved context is then provided to the LLM, enabling it to generate accurate, grounded, and verifiable answers rather than relying solely on its pre-trained knowledge.",
+      "latency_seconds": 2.411,
+      "status": "success"
+    },
+    {
+      "question_id": "Q05",
+      "category": "reasoning",
+      "model": "nemotron-3.5-bolt:e4b",
+      "question": "If a system has 100 documents and retrieves the top 5 most relevant documents for a question, how many documents are not retrieved? Answer with the number and a short explanation.",
+      "temperature": 0,
+      "answer": "95\n\n**Explanation:** The total number of documents (100) minus the number of retrieved documents (5) equals the number of documents that were not retrieved.",
+      "latency_seconds": 1.131,
+      "status": "success"
+    },
+    {
+      "question_id": "Q06",
+      "category": "instruction_following",
+      "model": "nemotron-3.5-bolt:e4b",
+      "question": "Answer with exactly three words: What is machine learning?",
+      "temperature": 0,
+      "answer": "Computers learn from data",
+      "latency_seconds": 1.711,
+      "status": "success"
+    },
+    {
+      "question_id": "Q07",
+      "category": "unanswerable",
+      "model": "nemotron-3.5-bolt:e4b",
+      "question": "What was the exact temperature in Tel Aviv at 14:37 on January 17, 1892? If you do not know, say that you do not know.",
+      "temperature": 0,
+      "answer": "I do not know.\n\nHistorical weather data, especially at a specific minute (14:37) from 1892, is not recorded in accessible databases or general knowledge archives. Such precise information would only exist in highly specific, localized, and often non-digitized archival meteorological records from that time and location.",
+      "latency_seconds": 2.804,
+      "status": "success"
+    },
+    {
+      "question_id": "Q08",
+      "category": "factual",
+      "model": "nemotron-3.5-bolt:e4b",
+      "question": "How many bytes are in one kibibyte? Answer briefly.",
+      "temperature": 0,
+      "answer": "1024",
+      "latency_seconds": 0.208,
+      "status": "success"
+    },
+    {
+      "question_id": "Q09",
+      "category": "explanation",
+      "model": "nemotron-3.5-bolt:e4b",
+      "question": "Explain embeddings in AI in simple terms, in one short paragraph.",
+      "temperature": 0,
+      "answer": "Embeddings are ways to turn complex data—like words, images, or sounds—into lists of numbers (vectors) that computers can easily understand. Instead of just knowing a word is \"cat,\" an embedding captures its *meaning* and how it relates to other words (e.g., \"dog\" or \"feline\"), allowing AI models to recognize semantic similarity; if two items are conceptually close, their numerical embeddings will be close together in space.",
+      "latency_seconds": 1.744,
+      "status": "success"
+    },
+    {
+      "question_id": "Q10",
+      "category": "coding",
+      "model": "nemotron-3.5-bolt:e4b",
+      "question": "Write a Python function that returns the sum of all numbers in a list. Return only the function.",
+      "temperature": 0,
+      "answer": "def sum_list(numbers):\n    return sum(numbers)",
+      "latency_seconds": 0.227,
+      "status": "success"
+    }
+  ],
+  "finished_at": "2026-12-25T20:18:18.633658"
+}

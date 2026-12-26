@@ -1,0 +1,27 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# IDE / OS
+.idea/
+.vscode/
+Thumbs.db
+desktop.ini
+
+# Secrets
+.env
+.streamlit/secrets.toml
+
+# Temporary files
+*.tmp
+
+# Derived reports: regenerate from the raw runs with the analyzer.
+# Raw benchmark_*.json files ARE tracked: they are the source of truth.
+OLAMA_Benchmark/benchmark_results/analysis_*.json
+OLAMA_Benchmark/benchmark_results/judgment_*.json
+
+# Local backups
+*_OLD_BCKP.json
+*.zip

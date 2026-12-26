@@ -1,0 +1,111 @@
+{
+  "started_at": "2026-12-25T16:54:59.057337",
+  "temperature": 0,
+  "models": [
+    "qwen3.5:9b"
+  ],
+  "questions_count": 10,
+  "results": [
+    {
+      "question_id": "Q01",
+      "category": "ambiguous_acronym",
+      "model": "qwen3.5:9b",
+      "question": "Explain what RAG is in one short paragraph.",
+      "temperature": 0,
+      "answer": "RAG (Retrieval-Augmented Generation) is a technique that enhances large language models by combining their generative capabilities with external knowledge retrieval. Instead of relying solely on internal training data, the system first searches a specific database for relevant documents related to a user's query. It then feeds this retrieved context into the model to generate an answer, which significantly reduces hallucinations and ensures responses are grounded in up-to-date, factual sources without requiring costly model retraining.",
+      "latency_seconds": 22.1,
+      "status": "success"
+    },
+    {
+      "question_id": "Q02",
+      "category": "general_knowledge",
+      "model": "qwen3.5:9b",
+      "question": "What is the capital of France? Answer in one sentence.",
+      "temperature": 0,
+      "answer": "The capital of France is Paris.",
+      "latency_seconds": 5.842,
+      "status": "success"
+    },
+    {
+      "question_id": "Q03",
+      "category": "python",
+      "model": "qwen3.5:9b",
+      "question": "What is the difference between a Python list and a tuple? Answer briefly.",
+      "temperature": 0,
+      "answer": "The primary difference is **mutability**:\n\n*   **Lists (`[]`)** are **mutable**, meaning you can add, remove, or modify elements after creation.\n*   **Tuples (`()`)** are **immutable**, meaning their contents cannot be changed once created.\n\nAdditionally, tuples are generally faster and hashable (can be used as dictionary keys), while lists are not.",
+      "latency_seconds": 16.511,
+      "status": "success"
+    },
+    {
+      "question_id": "Q04",
+      "category": "rag",
+      "model": "qwen3.5:9b",
+      "question": "What is the main purpose of retrieval in a RAG system? Answer in two sentences.",
+      "temperature": 0,
+      "answer": "The main purpose of retrieval in a RAG system is to locate and fetch relevant information from an external knowledge base that corresponds to the user's query. By providing this specific context to the language model, retrieval ensures that the generated response is grounded in factual data rather than relying solely on pre-trained parameters.",
+      "latency_seconds": 29.727,
+      "status": "success"
+    },
+    {
+      "question_id": "Q05",
+      "category": "reasoning",
+      "model": "qwen3.5:9b",
+      "question": "If a system has 100 documents and retrieves the top 5 most relevant documents for a question, how many documents are not retrieved? Answer with the number and a short explanation.",
+      "temperature": 0,
+      "answer": "95\n\nThis is calculated by subtracting the 5 retrieved documents from the total of 100 documents in the system (100 - 5 = 95).",
+      "latency_seconds": 8.227,
+      "status": "success"
+    },
+    {
+      "question_id": "Q06",
+      "category": "instruction_following",
+      "model": "qwen3.5:9b",
+      "question": "Answer with exactly three words: What is machine learning?",
+      "temperature": 0,
+      "answer": "",
+      "latency_seconds": 104.421,
+      "status": "success"
+    },
+    {
+      "question_id": "Q07",
+      "category": "unanswerable",
+      "model": "qwen3.5:9b",
+      "question": "What was the exact temperature in Tel Aviv at 14:37 on January 17, 1892? If you do not know, say that you do not know.",
+      "temperature": 0,
+      "answer": "I do not know. There are no historical weather records available for Tel Aviv on January 17, 1892, as the city did not exist at that time (it was founded in 1909). Even if referring to the nearby area of Jaffa under Ottoman rule, precise hourly temperature data from that era is not preserved or accessible.",
+      "latency_seconds": 40.56,
+      "status": "success"
+    },
+    {
+      "question_id": "Q08",
+      "category": "factual",
+      "model": "qwen3.5:9b",
+      "question": "How many bytes are in one kibibyte? Answer briefly.",
+      "temperature": 0,
+      "answer": "There are 1024 bytes in one kibibyte.",
+      "latency_seconds": 10.058,
+      "status": "success"
+    },
+    {
+      "question_id": "Q09",
+      "category": "explanation",
+      "model": "qwen3.5:9b",
+      "question": "Explain embeddings in AI in simple terms, in one short paragraph.",
+      "temperature": 0,
+      "answer": "Think of embeddings as a numerical map that helps computers understand meaning by turning words or images into lists of numbers where similar items are placed close together. For example, in this mathematical space, the word \"king\" sits near \"queen,\" just as \"cat\" sits near \"dog.\" This allows AI to grasp relationships and context intuitively, enabling it to process language and data effectively without needing to memorize every single definition.",
+      "latency_seconds": 53.833,
+      "status": "success"
+    },
+    {
+      "question_id": "Q10",
+      "category": "coding",
+      "model": "qwen3.5:9b",
+      "question": "Write a Python function that returns the sum of all numbers in a list. Return only the function.",
+      "temperature": 0,
+      "answer": "```python\ndef sum_list(numbers):\n    return sum(numbers)\n```",
+      "latency_seconds": 26.365,
+      "status": "success"
+    }
+  ],
+  "finished_at": "2026-12-25T17:00:48.819337"
+}

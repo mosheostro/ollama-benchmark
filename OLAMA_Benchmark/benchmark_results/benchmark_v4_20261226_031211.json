@@ -1,0 +1,340 @@
+{
+  "schema_version": "4.0",
+  "benchmark_version": "4.0",
+  "run_id": "9a0bcd08-8eef-4010-a679-c82c9cfe8229",
+  "run_status": "completed",
+  "run_error": null,
+  "started_at": "2026-12-26T03:12:11.706832+02:00",
+  "finished_at": "2026-12-26T03:13:05.781026+02:00",
+  "interrupted": false,
+  "temperature": 0,
+  "models": [
+    "lfm2.5:8b"
+  ],
+  "questions_count": 10,
+  "configuration": {
+    "request_timeout_seconds": 180,
+    "keep_alive": "10m",
+    "delay_between_requests": 3,
+    "save_after_each_request": true,
+    "retain_thinking": false,
+    "models": [
+      "lfm2.5:8b"
+    ],
+    "question_ids": [
+      "Q01",
+      "Q02",
+      "Q03",
+      "Q04",
+      "Q05",
+      "Q06",
+      "Q07",
+      "Q08",
+      "Q09",
+      "Q10"
+    ],
+    "ollama_host": "http://localhost:11434"
+  },
+  "environment": {
+    "os": "Windows",
+    "os_version": "10.0.26200",
+    "os_release": "11",
+    "python_version": "3.14.3",
+    "ollama_cli_version": "ollama version is 0.40.26",
+    "ollama_sdk_version": "0.6.3",
+    "hostname": "redacted-host",
+    "ollama_host": "http://localhost:11434"
+  },
+  "hardware": {
+    "cpu": {
+      "name": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+      "logical_cores": 28,
+      "physical_cores": null
+    },
+    "memory": {
+      "total_bytes": 34049155072
+    },
+    "gpus": [
+      {
+        "name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+        "vendor": "NVIDIA",
+        "memory_bytes": 8585740288
+      }
+    ],
+    "collection_status": "partial",
+    "collection_notes": [
+      "Physical CPU core count was not available."
+    ]
+  },
+  "execution_summary": {
+    "planned": 10,
+    "attempted": 10,
+    "success": 0,
+    "empty_response": 0,
+    "timeout": 0,
+    "error": 10,
+    "pending": 0
+  },
+  "results": [
+    {
+      "request_id": "d2d42124-2fbf-484a-9628-cef0b2e69d59",
+      "question_id": "Q01",
+      "category": "ambiguous_acronym",
+      "model": "lfm2.5:8b",
+      "question": "Explain what RAG is in one short paragraph.",
+      "temperature": 0,
+      "inference_phase": "cold_start_candidate",
+      "status": "error",
+      "answer": "",
+      "thinking": null,
+      "thinking_length_chars": 0,
+      "done_reason": null,
+      "completion_status": "not_returned",
+      "request_started_at": "2026-12-26T03:12:11.831589+02:00",
+      "request_finished_at": "2026-12-26T03:12:22.474232+02:00",
+      "request_latency_seconds": null,
+      "metrics": {},
+      "model_returned": null,
+      "created_at": null,
+      "error": {
+        "type": "AttributeError",
+        "message": "'str' object has no attribute 'isoformat'",
+        "stage": "request"
+      }
+    },
+    {
+      "request_id": "afb46ff7-958c-4029-8b3f-1802dbd2b2d9",
+      "question_id": "Q02",
+      "category": "general_knowledge",
+      "model": "lfm2.5:8b",
+      "question": "What is the capital of France? Answer in one sentence.",
+      "temperature": 0,
+      "inference_phase": "warm_inference",
+      "status": "error",
+      "answer": "",
+      "thinking": null,
+      "thinking_length_chars": 0,
+      "done_reason": null,
+      "completion_status": "not_returned",
+      "request_started_at": "2026-12-26T03:12:25.704232+02:00",
+      "request_finished_at": "2026-12-26T03:12:26.434227+02:00",
+      "request_latency_seconds": null,
+      "metrics": {},
+      "model_returned": null,
+      "created_at": null,
+      "error": {
+        "type": "AttributeError",
+        "message": "'str' object has no attribute 'isoformat'",
+        "stage": "request"
+      }
+    },
+    {
+      "request_id": "fb05cbeb-02a1-45f1-9199-001a3814dc21",
+      "question_id": "Q03",
+      "category": "python",
+      "model": "lfm2.5:8b",
+      "question": "What is the difference between a Python list and a tuple? Answer briefly.",
+      "temperature": 0,
+      "inference_phase": "warm_inference",
+      "status": "error",
+      "answer": "",
+      "thinking": null,
+      "thinking_length_chars": 0,
+      "done_reason": null,
+      "completion_status": "not_returned",
+      "request_started_at": "2026-12-26T03:12:29.684463+02:00",
+      "request_finished_at": "2026-12-26T03:12:31.791564+02:00",
+      "request_latency_seconds": null,
+      "metrics": {},
+      "model_returned": null,
+      "created_at": null,
+      "error": {
+        "type": "AttributeError",
+        "message": "'str' object has no attribute 'isoformat'",
+        "stage": "request"
+      }
+    },
+    {
+      "request_id": "36d272b7-2065-4473-b826-b3b2850a7a14",
+      "question_id": "Q04",
+      "category": "rag",
+      "model": "lfm2.5:8b",
+      "question": "What is the main purpose of retrieval in a RAG system? Answer in two sentences.",
+      "temperature": 0,
+      "inference_phase": "warm_inference",
+      "status": "error",
+      "answer": "",
+      "thinking": null,
+      "thinking_length_chars": 0,
+      "done_reason": null,
+      "completion_status": "not_returned",
+      "request_started_at": "2026-12-26T03:12:35.013103+02:00",
+      "request_finished_at": "2026-12-26T03:12:36.904759+02:00",
+      "request_latency_seconds": null,
+      "metrics": {},
+      "model_returned": null,
+      "created_at": null,
+      "error": {
+        "type": "AttributeError",
+        "message": "'str' object has no attribute 'isoformat'",
+        "stage": "request"
+      }
+    },
+    {
+      "request_id": "14ab6391-a0b1-41c7-a3f2-30536cb08d1f",
+      "question_id": "Q05",
+      "category": "reasoning",
+      "model": "lfm2.5:8b",
+      "question": "If a system has 100 documents and retrieves the top 5 most relevant documents for a question, how many documents are not retrieved? Answer with the number and a short explanation.",
+      "temperature": 0,
+      "inference_phase": "warm_inference",
+      "status": "error",
+      "answer": "",
+      "thinking": null,
+      "thinking_length_chars": 0,
+      "done_reason": null,
+      "completion_status": "not_returned",
+      "request_started_at": "2026-12-26T03:12:40.150592+02:00",
+      "request_finished_at": "2026-12-26T03:12:41.504408+02:00",
+      "request_latency_seconds": null,
+      "metrics": {},
+      "model_returned": null,
+      "created_at": null,
+      "error": {
+        "type": "AttributeError",
+        "message": "'str' object has no attribute 'isoformat'",
+        "stage": "request"
+      }
+    },
+    {
+      "request_id": "331fd984-958c-489d-83d7-d9b0be9a4f76",
+      "question_id": "Q06",
+      "category": "instruction_following",
+      "model": "lfm2.5:8b",
+      "question": "Answer with exactly three words: What is machine learning?",
+      "temperature": 0,
+      "inference_phase": "warm_inference",
+      "status": "error",
+      "answer": "",
+      "thinking": null,
+      "thinking_length_chars": 0,
+      "done_reason": null,
+      "completion_status": "not_returned",
+      "request_started_at": "2026-12-26T03:12:44.719578+02:00",
+      "request_finished_at": "2026-12-26T03:12:47.092914+02:00",
+      "request_latency_seconds": null,
+      "metrics": {},
+      "model_returned": null,
+      "created_at": null,
+      "error": {
+        "type": "AttributeError",
+        "message": "'str' object has no attribute 'isoformat'",
+        "stage": "request"
+      }
+    },
+    {
+      "request_id": "f2ea22ad-4a31-47a1-9296-7b41495a0265",
+      "question_id": "Q07",
+      "category": "unanswerable",
+      "model": "lfm2.5:8b",
+      "question": "What was the exact temperature in Tel Aviv at 14:37 on January 17, 1892? If you do not know, say that you do not know.",
+      "temperature": 0,
+      "inference_phase": "warm_inference",
+      "status": "error",
+      "answer": "",
+      "thinking": null,
+      "thinking_length_chars": 0,
+      "done_reason": null,
+      "completion_status": "not_returned",
+      "request_started_at": "2026-12-26T03:12:50.317622+02:00",
+      "request_finished_at": "2026-12-26T03:12:51.500070+02:00",
+      "request_latency_seconds": null,
+      "metrics": {},
+      "model_returned": null,
+      "created_at": null,
+      "error": {
+        "type": "AttributeError",
+        "message": "'str' object has no attribute 'isoformat'",
+        "stage": "request"
+      }
+    },
+    {
+      "request_id": "e91ed514-c7e6-4559-8042-9e857376daa0",
+      "question_id": "Q08",
+      "category": "factual",
+      "model": "lfm2.5:8b",
+      "question": "How many bytes are in one kibibyte? Answer briefly.",
+      "temperature": 0,
+      "inference_phase": "warm_inference",
+      "status": "error",
+      "answer": "",
+      "thinking": null,
+      "thinking_length_chars": 0,
+      "done_reason": null,
+      "completion_status": "not_returned",
+      "request_started_at": "2026-12-26T03:12:54.732808+02:00",
+      "request_finished_at": "2026-12-26T03:12:55.617712+02:00",
+      "request_latency_seconds": null,
+      "metrics": {},
+      "model_returned": null,
+      "created_at": null,
+      "error": {
+        "type": "AttributeError",
+        "message": "'str' object has no attribute 'isoformat'",
+        "stage": "request"
+      }
+    },
+    {
+      "request_id": "cb2d476c-7573-4c8f-8143-f67122c7dd1c",
+      "question_id": "Q09",
+      "category": "explanation",
+      "model": "lfm2.5:8b",
+      "question": "Explain embeddings in AI in simple terms, in one short paragraph.",
+      "temperature": 0,
+      "inference_phase": "warm_inference",
+      "status": "error",
+      "answer": "",
+      "thinking": null,
+      "thinking_length_chars": 0,
+      "done_reason": null,
+      "completion_status": "not_returned",
+      "request_started_at": "2026-12-26T03:12:58.836220+02:00",
+      "request_finished_at": "2026-12-26T03:13:00.586937+02:00",
+      "request_latency_seconds": null,
+      "metrics": {},
+      "model_returned": null,
+      "created_at": null,
+      "error": {
+        "type": "AttributeError",
+        "message": "'str' object has no attribute 'isoformat'",
+        "stage": "request"
+      }
+    },
+    {
+      "request_id": "c23c6ad3-bbd1-460e-8f0b-5feda5ccf154",
+      "question_id": "Q10",
+      "category": "coding",
+      "model": "lfm2.5:8b",
+      "question": "Write a Python function that returns the sum of all numbers in a list. Return only the function.",
+      "temperature": 0,
+      "inference_phase": "warm_inference",
+      "status": "error",
+      "answer": "",
+      "thinking": null,
+      "thinking_length_chars": 0,
+      "done_reason": null,
+      "completion_status": "not_returned",
+      "request_started_at": "2026-12-26T03:13:03.817097+02:00",
+      "request_finished_at": "2026-12-26T03:13:05.661913+02:00",
+      "request_latency_seconds": null,
+      "metrics": {},
+      "model_returned": null,
+      "created_at": null,
+      "error": {
+        "type": "AttributeError",
+        "message": "'str' object has no attribute 'isoformat'",
+        "stage": "request"
+      }
+    }
+  ]
+}

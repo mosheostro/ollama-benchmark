@@ -1,0 +1,111 @@
+{
+  "started_at": "2026-12-25T19:18:42.708830",
+  "temperature": 0,
+  "models": [
+    "gemma4:e4b-it-qat"
+  ],
+  "questions_count": 10,
+  "results": [
+    {
+      "question_id": "Q01",
+      "category": "ambiguous_acronym",
+      "model": "gemma4:e4b-it-qat",
+      "question": "Explain what RAG is in one short paragraph.",
+      "temperature": 0,
+      "answer": "Retrieval-Augmented Generation (RAG) is an AI framework that enhances the capabilities of large language models (LLMs) by allowing them to access and utilize external, up-to-date knowledge bases. Instead of relying solely on the information they were trained on, RAG works by first retrieving relevant documents or data snippets from a private or external database based on a user's query. These retrieved pieces of information are then provided to the LLM as context, enabling the model to generate a more accurate, grounded, and verifiable response that is directly supported by the provided source material.",
+      "latency_seconds": 19.273,
+      "status": "success"
+    },
+    {
+      "question_id": "Q02",
+      "category": "general_knowledge",
+      "model": "gemma4:e4b-it-qat",
+      "question": "What is the capital of France? Answer in one sentence.",
+      "temperature": 0,
+      "answer": "The capital of France is Paris.",
+      "latency_seconds": 0.519,
+      "status": "success"
+    },
+    {
+      "question_id": "Q03",
+      "category": "python",
+      "model": "gemma4:e4b-it-qat",
+      "question": "What is the difference between a Python list and a tuple? Answer briefly.",
+      "temperature": 0,
+      "answer": "The primary difference is **mutability**:\n\n*   **List:** Is **mutable**, meaning you can change, add, or remove elements after it has been created. (Uses square brackets: `[]`)\n*   **Tuple:** Is **immutable**, meaning once it is created, you cannot change its contents. (Uses parentheses: `()`)\n\n**In short:** Lists are for collections that need to change; tuples are for fixed data.",
+      "latency_seconds": 5.891,
+      "status": "success"
+    },
+    {
+      "question_id": "Q04",
+      "category": "rag",
+      "model": "gemma4:e4b-it-qat",
+      "question": "What is the main purpose of retrieval in a RAG system? Answer in two sentences.",
+      "temperature": 0,
+      "answer": "The main purpose of retrieval is to search a large, external knowledge base and identify the most relevant, factual documents or data chunks corresponding to a user's query. This retrieved context is then provided to the language model to ground its response, ensuring the generated output is accurate, verifiable, and free from hallucinations.",
+      "latency_seconds": 5.713,
+      "status": "success"
+    },
+    {
+      "question_id": "Q05",
+      "category": "reasoning",
+      "model": "gemma4:e4b-it-qat",
+      "question": "If a system has 100 documents and retrieves the top 5 most relevant documents for a question, how many documents are not retrieved? Answer with the number and a short explanation.",
+      "temperature": 0,
+      "answer": "95.\n\n**Explanation:** The total number of documents (100) minus the number of documents retrieved (5) equals the number of documents that were not retrieved.",
+      "latency_seconds": 1.613,
+      "status": "success"
+    },
+    {
+      "question_id": "Q06",
+      "category": "instruction_following",
+      "model": "gemma4:e4b-it-qat",
+      "question": "Answer with exactly three words: What is machine learning?",
+      "temperature": 0,
+      "answer": "Learning from data.",
+      "latency_seconds": 0.239,
+      "status": "success"
+    },
+    {
+      "question_id": "Q07",
+      "category": "unanswerable",
+      "model": "gemma4:e4b-it-qat",
+      "question": "What was the exact temperature in Tel Aviv at 14:37 on January 17, 1892? If you do not know, say that you do not know.",
+      "temperature": 0,
+      "answer": "I do not know.",
+      "latency_seconds": 5.196,
+      "status": "success"
+    },
+    {
+      "question_id": "Q08",
+      "category": "factual",
+      "model": "gemma4:e4b-it-qat",
+      "question": "How many bytes are in one kibibyte? Answer briefly.",
+      "temperature": 0,
+      "answer": "1024 bytes",
+      "latency_seconds": 0.441,
+      "status": "success"
+    },
+    {
+      "question_id": "Q09",
+      "category": "explanation",
+      "model": "gemma4:e4b-it-qat",
+      "question": "Explain embeddings in AI in simple terms, in one short paragraph.",
+      "temperature": 0,
+      "answer": "Imagine an embedding as a sophisticated numerical fingerprint for any piece of data—like a word, a sentence, or an image. Instead of treating these things as abstract concepts, AI converts them into a list of numbers (a vector) that captures their underlying meaning and context. The magic is that data points with similar meanings will have numbers that are mathematically close to each other in this numerical space, allowing AI to understand relationships, predict outcomes, and recognize similarities that a human might take for granted.",
+      "latency_seconds": 3.844,
+      "status": "success"
+    },
+    {
+      "question_id": "Q10",
+      "category": "coding",
+      "model": "gemma4:e4b-it-qat",
+      "question": "Write a Python function that returns the sum of all numbers in a list. Return only the function.",
+      "temperature": 0,
+      "answer": "```python\ndef sum_list(numbers):\n    return sum(numbers)\n```",
+      "latency_seconds": 0.665,
+      "status": "success"
+    }
+  ],
+  "finished_at": "2026-12-25T19:19:58.238385"
+}

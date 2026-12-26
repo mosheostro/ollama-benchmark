@@ -1,0 +1,19 @@
+{
+  "benchmark_version": "3.1",
+  "started_at": "2026-12-26T03:10:38.287344",
+  "finished_at": "2026-12-26T03:11:06.423057",
+  "temperature": 0,
+  "models": [
+    "qwen3.5:9b"
+  ],
+  "questions_count": 10,
+  "configuration": {
+    "request_timeout_seconds": 180,
+    "keep_alive": "10m",
+    "save_after_each_request": true,
+    "delay_between_requests": 3
+  },
+  "results": [],
+  "updated_at": "2026-12-26T03:11:06.423075",
+  "interrupted": true
+}

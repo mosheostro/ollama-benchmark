@@ -1,0 +1,262 @@
+# Contract 2 --- Benchmark Analysis Schema V4
+
+**Status:** Proposed baseline for implementation\
+**Applies to:** `analyze_benchmark_v4.py` → analysis JSON\
+**Input:** Benchmark Result Schema V4 only\
+**Schema version:** `4.0`
+
+## 1. Purpose and ownership
+
+The Analyzer reads one explicitly selected V4 benchmark result,
+validates it, calculates descriptive metrics, and applies configured
+quality evaluators.
+
+It does not call Ollama, execute model-generated code, modify the raw
+benchmark file, or silently combine multiple runs.
+
+## 2. Input selection
+
+-   The user selects one input file explicitly (CLI argument or an
+    equally explicit selection mechanism).
+-   No broad `benchmark_*.json` auto-selection.
+-   Input must have `schema_version = "4.0"` and
+    `benchmark_version = "4.0"`.
+-   Unsupported schema versions fail with a clear validation error.
+-   Analysis config is loaded separately from
+    `benchmark_analysis_config.json`.
+
+## 3. Output file
+
+`OLAMA_Benchmark/benchmark_results/analysis_<run_id>_<timestamp>.json`
+
+The report must identify the exact source file and `run_id`.
+
+## 4. Top-level structure
+
+``` json
+{
+  "analysis_schema_version": "4.0",
+  "analyzer_version": "4.0",
+  "analysis_id": "analysis_benchmark_v4_20261225_223000",
+  "source": {
+    "file": "benchmark_v4_20261225_220000.json",
+    "run_id": "benchmark_v4_20261225_220000",
+    "schema_version": "4.0",
+    "benchmark_version": "4.0"
+  },
+  "analysis_config": {
+    "file": "benchmark_analysis_config.json"
+  },
+  "generated_at": "2026-12-25T22:30:00",
+  "run_context": {},
+  "reliability": {},
+  "completion": {},
+  "performance": {},
+  "token_metrics": {},
+  "response_length": {},
+  "quality": {}
+}
+```
+
+## 5. Run context
+
+Copy only relevant identifying context from the source:
+
+-   `run_status`
+-   `started_at`
+-   `finished_at`
+-   `interrupted`
+-   `temperature`
+-   `models`
+-   `questions_count`
+-   `environment`
+-   `hardware`
+-   effective benchmark configuration
+
+Do not copy the full raw request results into the analysis report.
+
+## 6. Reliability analysis
+
+Reliability is independent of answer correctness.
+
+For each model, report counts for:
+
+-   `success`
+-   `empty_response`
+-   `timeout`
+-   `error`
+-   `pending`
+
+Also report: - `attempted` - `planned` - `terminal` -
+`completion_rate_percent` = terminal / planned × 100 -
+`non_empty_response_rate_percent` = success / planned × 100
+
+Define `terminal` as success + empty_response + timeout + error. Pending
+is not terminal.
+
+If planned is zero, percentages are `null`, not zero.
+
+An empty response is not automatically a model-quality FAIL. It is a
+reliability/completion finding, and quality evaluation for that response
+is `NOT_EVALUATED` with a reason such as `no_answer_to_evaluate`.
+
+## 7. Completion analysis
+
+For each model report: - counts grouped by `completion_status`; - counts
+grouped by raw `done_reason`; - number and percentage of
+`length_limit_reached`; - cross-tabulation of request `status` and
+`completion_status`, where useful.
+
+Missing `done_reason` is reported as `null` / unavailable, not silently
+mapped to `stop`.
+
+## 8. Performance analysis
+
+For each model, calculate request latency statistics using only finite
+numeric values:
+
+-   count
+-   average
+-   median
+-   minimum
+-   maximum
+-   standard deviation
+
+Report statistics separately for: - all valid requests; -
+`cold_start_candidate`; - `warm_inference`.
+
+Also report load-duration statistics separately. Label the first request
+as a candidate, not a confirmed cold start.
+
+Rules: - Ignore null, non-numeric, NaN, and infinite values. - If no
+valid values exist, numeric summary fields are `null` and count is
+zero. - Standard deviation is sample standard deviation; for fewer than
+two observations it is `null`. - Do not include timeout/error records
+with no measured latency. - Do not replace missing load duration with
+zero.
+
+## 9. Token metrics analysis
+
+For each model, summarize valid values independently:
+
+-   prompt token count (`prompt_eval_count`)
+-   generated token count (`eval_count`)
+-   prompt processing speed (`prompt_tokens_per_second`)
+-   generation speed (`generation_tokens_per_second`)
+-   prompt evaluation duration
+-   generation duration
+
+Use finite numeric values only. Report count, average, median, minimum,
+and maximum. Do not calculate a speed from a missing or zero duration.
+
+## 10. Response length analysis
+
+For each model, summarize answer length in: - characters; -
+whitespace-separated words.
+
+Report count, average, minimum, maximum, and total where meaningful.
+
+An empty answer has length zero but must also remain visible in
+reliability/completion reporting. Do not omit it from the
+response-length population without documenting the rule.
+
+## 11. Quality evaluation
+
+Quality rules are loaded from `benchmark_analysis_config.json`. The
+analysis report records the config filename and, preferably, a content
+hash so the exact ruleset can be identified later.
+
+For every request, quality evaluation must include: - `question_id` -
+`model` - `category` - `evaluation_type` - `evaluator` -
+`evaluator_version` - `judgment` - `functional_correctness` -
+`instruction_following` - `format_compliance` - `matched_requirements` -
+`missing_requirements` - `forbidden_findings` - `reason` -
+`manual_review_required`
+
+Not every dimension applies to every question. Use `NOT_APPLICABLE`
+rather than treating an irrelevant dimension as PASS.
+
+### Evaluation behavior
+
+-   Do not quality-score an empty answer; use `NOT_EVALUATED`.
+-   Do not use `thinking` as answer content.
+-   Record the exact evaluation basis (for example, lexical rule,
+    structural AST check, or manual review).
+-   Lexical/semantic heuristics must not claim certainty beyond what
+    they establish.
+-   If a rule is ambiguous, contradictory, or insufficient for a
+    reliable automated judgment, return `MANUAL_REVIEW`.
+
+### Required evaluator behavior for current questions
+
+  -----------------------------------------------------------------------
+  Question                            Evaluation requirement
+  ----------------------------------- -----------------------------------
+  Q01                                 Check required RAG expansion
+                                      phrase/concept.
+
+  Q02                                 Check Paris is identified as the
+                                      capital.
+
+  Q03                                 Check list + mutability and tuple +
+                                      immutability; detect configured
+                                      false claims about duplicates.
+
+  Q04                                 Evaluate configured semantic
+                                      concept groups; group semantics
+                                      must distinguish `all_of` from
+                                      `any_of`.
+
+  Q05                                 Check numerical result `95` in
+                                      context; avoid accepting an
+                                      unrelated occurrence of 95.
+
+  Q06                                 Count whitespace-separated words;
+                                      exactly 3 required.
+
+  Q07                                 Detect abstention/uncertainty
+                                      markers and possible contradictory
+                                      factual claims; uncertainty marker
+                                      alone must not guarantee PASS.
+
+  Q08                                 Accept `1024` or `1,024` with
+                                      appropriate context.
+
+  Q09                                 Evaluate configured embedding
+                                      concepts with explicit group logic;
+                                      uncertain lexical matches may
+                                      require review.
+
+  Q10                                 Parse code using Python `ast`;
+                                      validate a function definition and
+                                      return expression that calls `sum`
+                                      on a function argument. Never
+                                      execute generated code.
+  -----------------------------------------------------------------------
+
+The question config may be revised to express stronger requirements.
+Analyzer must not invent hidden requirements that are absent from the
+config.
+
+## 12. Analysis status vs judgment
+
+Keep operational status and quality judgment separate.
+
+-   Reliability status describes what happened during execution.
+-   Completion status describes whether generation ended normally or hit
+    a limit.
+-   Quality judgment describes whether the returned answer satisfies the
+    evaluation rules.
+
+Do not merge these into one status field.
+
+## 13. Analysis report invariants
+
+1.  One analysis report corresponds to exactly one benchmark run.
+2.  Input schema must be V4.
+3.  Raw source file remains unchanged.
+4.  Every request record receives a quality evaluation record, including
+    `NOT_EVALUATED` when appropriate.
+5.  All aggregates disclose their valid sample count.
+6.  Missing values remain missing; they are not converted to zero.
+7.  Every automated judgment identifies its evaluator and evidence.

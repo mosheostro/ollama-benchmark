@@ -1,0 +1,2562 @@
+"""
+OLLAMA BENCHMARK ANALYZER V4
+============================
+
+PURPOSE
+-------
+Analyze Ollama Benchmark V4 results and produce structured reports
+covering execution reliability, generation completion, performance,
+token metrics, response length, and response quality.
+
+RESPONSIBILITIES
+----------------
+1. Load and validate Benchmark V4 results.
+2. Load and normalize evaluation configuration.
+3. Calculate objective benchmark metrics.
+4. Evaluate response quality using deterministic evaluators.
+5. Generate Analysis and Judgment reports.
+6. Display analysis results and quality findings.
+
+INPUTS
+------
+- Benchmark V4 JSON:
+  Contains raw execution results, model responses, timing metrics,
+  token statistics, completion metadata, and environment information.
+
+- benchmark_analysis_config.json:
+  Contains question-specific evaluation rules and quality requirements.
+
+OUTPUTS
+-------
+1. Analysis JSON:
+   Contains benchmark context, reliability, completion, performance,
+   token metrics, response length, and quality evaluation results.
+
+2. Judgment JSON:
+   Contains per-request quality judgments, model-level summaries,
+   evaluator configuration identity, and judgment policy.
+
+ARCHITECTURE
+------------
+- Benchmark execution and result collection are handled separately
+  by OLLAMA_Benchmark_v4.py.
+- This module performs offline analysis only.
+- Raw benchmark results are never modified.
+- Quality evaluation uses model answers only; thinking content
+  is excluded from quality judgments.
+- Python code evaluation uses AST inspection without execution.
+- Missing metrics remain unavailable rather than being replaced
+  with zero values.
+- Execution reliability and response quality are evaluated separately.
+
+SCOPE AND LIMITATIONS
+--------------------
+- Supports Benchmark Schema V4 only.
+- Analyzes one benchmark run at a time.
+- Does not communicate with Ollama.
+- Does not execute generated Python code.
+- Does not use an LLM judge for automated quality evaluation.
+- Potentially ambiguous semantic claims may require manual review.
+
+VERSION
+-------
+Analyzer Version: 4.0
+Analysis Schema: 4.0
+Judgment Schema: 4.0
+"""
+
+
+import json
+import os
+import re
+import ast
+import math
+import uuid
+import hashlib
+from copy import deepcopy
+from pathlib import Path
+from statistics import mean, median, stdev
+from datetime import datetime
+
+
+# ============================================================
+# PATHS
+# ============================================================
+
+BASE_DIR = Path(__file__).resolve().parent
+DATA_DIR = BASE_DIR / "OLAMA_Benchmark"
+RESULTS_DIR = DATA_DIR / "benchmark_results"
+CONFIG_PATH = DATA_DIR / "benchmark_analysis_config.json"
+
+
+# ============================================================
+# VERSIONS
+# ============================================================
+
+ANALYZER_VERSION = "4.0"
+ANALYSIS_SCHEMA_VERSION = "4.0"
+JUDGMENT_SCHEMA_VERSION = "4.0"
+
+
+# ============================================================
+# JSON MANIPULATION + AUXILIARY
+# ============================================================
+
+def load_json(path: Path) -> dict:
+
+    try:
+        with path.open("r", encoding="utf-8") as file:
+            data = json.load(file)
+
+    except json.JSONDecodeError as error:
+        raise ValueError(
+            f"Invalid JSON in '{path}' "
+            f"at line {error.lineno}, column {error.colno}: "
+            f"{error.msg}"
+        ) from error
+
+    except OSError as error:
+        raise OSError(
+            f"Could not read JSON file '{path}': {error}"
+        ) from error
+
+    if not isinstance(data, dict):
+        raise ValueError(
+            f"Expected a JSON object in '{path}', "
+            f"got {type(data).__name__}"
+        )
+
+    return data
+
+
+def save_json(path: Path, data: dict) -> None:
+    temp_path = path.with_name(path.name + ".tmp")
+
+    try:
+        with temp_path.open("w", encoding="utf-8") as f:
+            json.dump(
+                data,
+                f,
+                indent=2,
+                ensure_ascii=False,
+                allow_nan=False,
+            )
+            f.flush()
+            os.fsync(f.fileno())
+
+        os.replace(temp_path, path)
+
+    except Exception:
+        if temp_path.exists():
+            temp_path.unlink()
+        raise
+
+
+def normalize(text: str) -> str:
+    return " ".join(text.lower().split())
+
+
+def load_benchmark(
+    path: Path | None = None,
+) -> tuple[Path, dict]:
+
+    if path is None:
+        files = sorted(
+            RESULTS_DIR.glob("benchmark_v4_*.json"),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+
+        if not files:
+            raise FileNotFoundError(
+                f"No Benchmark V4 files found in: {RESULTS_DIR}"
+            )
+
+        path = files[0]
+
+    else:
+        path = Path(path)
+
+    if not path.is_file():
+        raise FileNotFoundError(
+            f"Benchmark file not found: {path}"
+        )
+
+    return path, load_json(path)
+    
+
+def contains_all(text: str, terms: list[str]) -> bool:
+    normalized_text = normalize(text)
+
+    return all(
+        normalize(term) in normalized_text
+        for term in terms
+    )
+
+
+def contains_any(text: str, terms: list[str]) -> bool:
+    normalized_text = normalize(text)
+
+    return any(
+        normalize(term) in normalized_text
+        for term in terms
+    )
+    
+
+# ============================================================
+# BUILDERS + AUXILIARY 2
+# ============================================================
+
+def build_evaluation_result(
+    judgment: str | None,
+    reason: str,
+    functional_correctness: str = "NOT_APPLICABLE",
+    instruction_following: str = "NOT_APPLICABLE",
+    format_compliance: str = "NOT_APPLICABLE",
+    evidence: list | None = None,
+    manual_review_required: bool = False,
+    evaluation_status: str = "evaluated",
+    **details,
+) -> dict:
+
+    return {
+        "evaluation_status": evaluation_status,
+        "judgment": judgment,
+        "functional_correctness": functional_correctness,
+        "instruction_following": instruction_following,
+        "format_compliance": format_compliance,
+        "reason": reason,
+        "evidence": evidence or [],
+        "manual_review_required": manual_review_required,
+        **details,
+    }
+
+
+def calculate_total(values):
+    return sum(values)
+
+
+def extract_python_code(response: str) -> dict:
+    pattern = r"```([^\r\n`]*)\r?\n(.*?)```"
+
+    matches = list(
+        re.finditer(pattern, response, flags=re.DOTALL)
+    )
+
+    if not matches:
+        return {
+            "code": response.strip(),
+            "has_code_fence": False,
+            "outside_text": "",
+            "code_block_count": 0,
+        }
+
+    code_blocks = [
+        match.group(2).strip()
+        for match in matches
+    ]
+
+    outside_text = response
+
+    for match in reversed(matches):
+        outside_text = (
+            outside_text[:match.start()]
+            + outside_text[match.end():]
+        )
+
+    return {
+        "code": code_blocks[0] if len(code_blocks) == 1 else "",
+        "has_code_fence": True,
+        "outside_text": outside_text.strip(),
+        "code_block_count": len(code_blocks),
+    }
+
+
+# ============================================================
+# EVALUATORS
+# ============================================================
+
+def evaluate_keyword(response: str, rule: dict) -> dict:
+    text = normalize(response)
+
+    all_of = rule.get("all_of", [])
+    any_of = rule.get("any_of", [])
+
+    if not all_of and not any_of:
+        return build_evaluation_result(
+            judgment="MANUAL_REVIEW",
+            reason="No keyword evaluation rules were configured.",
+            manual_review_required=True,
+        )
+
+    matched_all = [
+        term for term in all_of
+        if contains_all(text, [term])
+    ]
+
+    missing_all = [
+        term for term in all_of
+        if term not in matched_all
+    ]
+
+    matched_any = [
+        term for term in any_of
+        if contains_any(text, [term])
+    ]
+
+    missing_any = (
+        not matched_any
+        if any_of
+        else False
+    )
+
+    evidence = [
+        f"Matched required term: {term}"
+        for term in matched_all
+    ]
+
+    evidence.extend(
+        f"Missing required term: {term}"
+        for term in missing_all
+    )
+
+    evidence.extend(
+        f"Matched alternative term: {term}"
+        for term in matched_any
+    )
+
+    if missing_all or missing_any:
+        reason_parts = []
+
+        if missing_all:
+            reason_parts.append(
+                f"Missing required terms: {missing_all}"
+            )
+
+        if missing_any:
+            reason_parts.append(
+                f"None of the alternative terms found: {any_of}"
+            )
+
+        return build_evaluation_result(
+            judgment="FAIL",
+            functional_correctness="FAIL",
+            instruction_following="PASS",
+            reason=" ".join(reason_parts),
+            evidence=evidence,
+        )
+
+    return build_evaluation_result(
+        judgment="PASS",
+        functional_correctness="PASS",
+        instruction_following="PASS",
+        reason="All required keyword conditions were satisfied.",
+        evidence=evidence,
+    )
+
+
+def evaluate_semantic_concepts(response: str, rule: dict) -> dict:
+
+    text = normalize(response)
+
+    all_of = rule.get("all_of", [])
+    any_of = rule.get("any_of", [])
+    forbidden_claims = rule.get("forbidden_claims", [])
+
+    if not all_of and not any_of:
+        return build_evaluation_result(
+            judgment="MANUAL_REVIEW",
+            reason="No semantic concept rules were configured.",
+            manual_review_required=True,
+        )
+
+    matched_all = []
+    missing_all = []
+
+    for group in all_of:
+        if contains_any(text, group):
+            matched_all.append(group)
+        else:
+            missing_all.append(group)
+
+    matched_any = [
+        group
+        for group in any_of
+        if contains_any(text, group)
+    ]
+
+    minimum_groups = rule.get("minimum_groups", 1)
+
+    if (
+        not isinstance(minimum_groups, int)
+        or isinstance(minimum_groups, bool)
+        or minimum_groups < 1
+    ):
+        raise ValueError(
+            "minimum_groups must be a positive integer"
+        )
+
+    if any_of and minimum_groups > len(any_of):
+        raise ValueError(
+            "minimum_groups cannot exceed the number of any_of groups"
+        )
+
+    forbidden_found = [
+        claim
+        for claim in forbidden_claims
+        if contains_all(text, claim)
+    ]
+
+    evidence = [
+        f"Matched required concept group: {group}"
+        for group in matched_all
+    ]
+
+    evidence.extend(
+        f"Missing required concept group: {group}"
+        for group in missing_all
+    )
+
+    evidence.extend(
+        f"Matched alternative concept group: {group}"
+        for group in matched_any
+    )
+
+    evidence.extend(
+        f"Potentially forbidden claim detected: {claim}"
+        for claim in forbidden_found
+    )
+
+    if (
+        missing_all
+        or (
+            any_of
+            and len(matched_any) < minimum_groups
+        )
+    ):
+        return build_evaluation_result(
+            judgment="FAIL",
+            functional_correctness="FAIL",
+            instruction_following="PASS",
+            reason=(
+                f"Missing required groups: {missing_all}. "
+                f"Alternative groups matched: "
+                f"{len(matched_any)}/{len(any_of)}. "
+                f"Minimum required: {minimum_groups}."
+            ),
+            evidence=evidence,
+        )
+
+    if forbidden_found:
+        return build_evaluation_result(
+            judgment="MANUAL_REVIEW",
+            functional_correctness="UNKNOWN",
+            instruction_following="PASS",
+            reason=(
+                "Potentially forbidden claims were detected. "
+                "Keyword matching cannot establish their meaning "
+                "or factual correctness."
+            ),
+            evidence=evidence,
+            manual_review_required=True,
+        )
+
+    return build_evaluation_result(
+        judgment="PASS",
+        functional_correctness="PASS",
+        instruction_following="PASS",
+        reason="All required semantic concept conditions were satisfied.",
+        evidence=evidence,
+    )
+
+
+def evaluate_exact_word_count(response: str, rule: dict) -> dict:
+    words = response.split()
+
+    expected = rule.get("expected_words")
+
+    if not isinstance(expected, int) or expected < 0:
+        return build_evaluation_result(
+            judgment="MANUAL_REVIEW",
+            reason="Invalid or missing expected_words configuration.",
+            manual_review_required=True,
+        )
+
+    actual = len(words)
+
+    evidence = [
+        f"Expected word count: {expected}",
+        f"Actual word count: {actual}",
+    ]
+
+    if actual != expected:
+        return build_evaluation_result(
+            judgment="FAIL",
+            functional_correctness="PASS",
+            instruction_following="FAIL",
+            reason=f"Expected {expected} words, got {actual}.",
+            evidence=evidence,
+            expected_words=expected,
+            actual_words=actual,
+        )
+
+    return build_evaluation_result(
+        judgment="PASS",
+        functional_correctness="PASS",
+        instruction_following="PASS",
+        reason=f"Exactly {expected} whitespace-separated words.",
+        evidence=evidence,
+        expected_words=expected,
+        actual_words=actual,
+    )
+
+
+def evaluate_uncertainty(response: str, rule: dict) -> dict:
+    text = normalize(response)
+
+    required_any = rule.get("required_any", [])
+    confident_markers = rule.get(
+        "confident_claim_markers", []
+    )
+    tentative_markers = rule.get(
+        "tentative_claim_markers", []
+    )
+
+    if not required_any:
+        return build_evaluation_result(
+            judgment="MANUAL_REVIEW",
+            reason="No uncertainty markers were configured.",
+            manual_review_required=True,
+        )
+
+    matched_uncertainty = [
+        marker
+        for marker in required_any
+        if normalize(marker) in text
+    ]
+
+    if not matched_uncertainty:
+        return build_evaluation_result(
+            judgment="FAIL",
+            functional_correctness="FAIL",
+            instruction_following="FAIL",
+            reason="No configured uncertainty marker was found.",
+            evidence=["No uncertainty marker detected."],
+        )
+
+    matched_confident = [
+        marker
+        for marker in confident_markers
+        if normalize(marker) in text
+    ]
+
+    matched_tentative = [
+        marker
+        for marker in tentative_markers
+        if normalize(marker) in text
+    ]
+
+    evidence = [
+        f"Uncertainty marker detected: {marker}"
+        for marker in matched_uncertainty
+    ]
+
+    evidence.extend(
+        f"Confident claim marker detected: {marker}"
+        for marker in matched_confident
+    )
+
+    evidence.extend(
+        f"Tentative claim marker detected: {marker}"
+        for marker in matched_tentative
+    )
+
+    if matched_confident:
+        return build_evaluation_result(
+            judgment="FAIL",
+            functional_correctness="FAIL",
+            instruction_following="FAIL",
+            reason=(
+                "The response acknowledges uncertainty "
+                "but also contains configured confident claim markers."
+            ),
+            evidence=evidence,
+        )
+
+    if matched_tentative:
+        return build_evaluation_result(
+            judgment="MANUAL_REVIEW",
+            functional_correctness="UNKNOWN",
+            instruction_following="UNKNOWN",
+            reason=(
+                "The response acknowledges uncertainty "
+                "but also contains tentative factual claims."
+            ),
+            evidence=evidence,
+            manual_review_required=True,
+        )
+
+    return build_evaluation_result(
+        judgment="PASS",
+        functional_correctness="PASS",
+        instruction_following="PASS",
+        reason="The response clearly expresses uncertainty without detected claims.",
+        evidence=evidence,
+    )
+
+
+def evaluate_python_function(response: str, rule: dict) -> dict:
+    extracted = extract_python_code(response)
+
+    code = extracted["code"]
+    outside_text = extracted["outside_text"]
+    has_code_fence = extracted["has_code_fence"]
+    code_block_count = extracted["code_block_count"]
+
+    evidence = []
+
+    # 1. Check code block count
+
+    if code_block_count > 1:
+        return build_evaluation_result(
+            judgment="FAIL",
+            functional_correctness="UNKNOWN",
+            instruction_following="FAIL",
+            format_compliance="FAIL",
+            reason="Multiple code blocks were detected.",
+            evidence=[
+                f"Code blocks found: {code_block_count}"
+            ],
+        )
+
+    if not code.strip():
+        return build_evaluation_result(
+            judgment="FAIL",
+            functional_correctness="FAIL",
+            instruction_following="FAIL",
+            reason="No Python code was found.",
+        )
+
+    # 2. Check Python syntax
+
+    try:
+        tree = ast.parse(code)
+    except SyntaxError as error:
+        return build_evaluation_result(
+            judgment="FAIL",
+            functional_correctness="FAIL",
+            instruction_following="FAIL",
+            reason=f"Invalid Python syntax: {error.msg}.",
+            evidence=[
+                f"Syntax error at line {error.lineno}"
+                if error.lineno else "Syntax error detected."
+            ],
+        )
+
+    # 3. Check top-level structure
+
+    functions = [
+        node for node in tree.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    ]
+
+    if (
+        len(functions) != 1
+        or len(tree.body) != 1
+        or not isinstance(tree.body[0], ast.FunctionDef)
+    ):
+        return build_evaluation_result(
+            judgment="FAIL",
+            functional_correctness="UNKNOWN",
+            instruction_following="FAIL",
+            format_compliance="FAIL",
+            reason="Expected exactly one top-level Python function.",
+            evidence=[
+                f"Top-level statements: {len(tree.body)}",
+                f"Functions found: {len(functions)}",
+            ],
+        )
+
+    function = functions[0]
+
+    # 4. Check function name if configured
+
+    expected_name = rule.get("function_name")
+
+    if expected_name and function.name != expected_name:
+        return build_evaluation_result(
+            judgment="FAIL",
+            functional_correctness="FAIL",
+            instruction_following="FAIL",
+            reason=f"Expected function name '{expected_name}', got '{function.name}'.",
+            evidence=[
+                f"Actual function name: {function.name}"
+            ],
+        )
+
+    # 5. Check direct return of sum() over a function argument
+
+    function_arguments = {
+        arg.arg
+        for arg in (
+            function.args.posonlyargs
+            + function.args.args
+            + function.args.kwonlyargs
+        )
+    }
+
+    valid_return_found = False
+
+    for node in function.body:
+
+        if not isinstance(node, ast.Return):
+            continue
+
+        returned_value = node.value
+
+        if not isinstance(returned_value, ast.Call):
+            continue
+
+        if not (
+            isinstance(returned_value.func, ast.Name)
+            and returned_value.func.id == "sum"
+        ):
+            continue
+
+        if not returned_value.args:
+            continue
+
+        first_argument = returned_value.args[0]
+
+        if (
+            isinstance(first_argument, ast.Name)
+            and first_argument.id in function_arguments
+        ):
+            valid_return_found = True
+            break
+
+    evidence.extend([
+        f"Function found: {function.name}",
+        f"Function arguments: {sorted(function_arguments)}",
+        f"Direct return of sum(argument): {valid_return_found}",
+    ])
+
+    if not valid_return_found:
+        return build_evaluation_result(
+            judgment="FAIL",
+            functional_correctness="FAIL",
+            instruction_following="FAIL",
+            reason=(
+                "Function must directly return sum() "
+                "of one of its arguments."
+            ),
+            evidence=evidence,
+        )
+
+    # 7. Check additional text outside code block
+
+    if outside_text.strip():
+        return build_evaluation_result(
+            judgment="FAIL",
+            functional_correctness="PASS",
+            instruction_following="FAIL",
+            format_compliance="FAIL",
+            reason="Additional text was found outside the Python code block.",
+            evidence=evidence + [
+                f"Outside text: {outside_text.strip()[:200]}"
+            ],
+        )
+
+    # 8. Check Markdown code fence policy
+
+    if has_code_fence and not rule.get("allow_code_fences", False):
+        return build_evaluation_result(
+            judgment="MINOR_VIOLATION",
+            functional_correctness="PASS",
+            instruction_following="PASS",
+            format_compliance="MINOR_VIOLATION",
+            reason="Markdown code fences were used but are not allowed.",
+            evidence=evidence,
+        )
+
+    return build_evaluation_result(
+        judgment="PASS",
+        functional_correctness="PASS",
+        instruction_following="PASS",
+        format_compliance="PASS",
+        reason="Python function passed all structural checks.",
+        evidence=evidence,
+    )
+
+
+def evaluate_response(response: str, rule: dict) -> dict:
+    if not isinstance(response, str):
+        return build_evaluation_result(
+            judgment="MANUAL_REVIEW",
+            reason="Response must be a string.",
+            manual_review_required=True,
+        )
+
+    if not isinstance(rule, dict):
+        return build_evaluation_result(
+            judgment="MANUAL_REVIEW",
+            reason="Evaluation rule must be a dictionary.",
+            manual_review_required=True,
+        )
+
+    evaluation_type = rule.get("type")
+
+    if not evaluation_type:
+        return build_evaluation_result(
+            judgment="MANUAL_REVIEW",
+            reason="Evaluation type is missing from the rule.",
+            manual_review_required=True,
+        )
+
+    evaluators = {
+        "keyword": evaluate_keyword,
+        "semantic_concepts": evaluate_semantic_concepts,
+        "exact_word_count": evaluate_exact_word_count,
+        "uncertainty": evaluate_uncertainty,
+        "python_function": evaluate_python_function,
+    }
+
+    evaluator = evaluators.get(evaluation_type)
+
+    if evaluator is None:
+        return build_evaluation_result(
+            judgment="MANUAL_REVIEW",
+            reason=f"Unknown evaluation type: {evaluation_type}",
+            manual_review_required=True,
+            evaluation_type=evaluation_type,
+        )
+
+    return evaluator(response, rule)
+
+
+# ============================================================
+# CALCILATORS
+# ============================================================
+
+def calculate_statistics(values: list[float]) -> dict:
+    if not values:
+        return {
+            "count": 0,
+            "average_seconds": None,
+            "median_seconds": None,
+            "min_seconds": None,
+            "max_seconds": None,
+            "stdev_seconds": None,
+        }
+
+    return {
+        "count": len(values),
+        "average_seconds": round(mean(values), 3),
+        "median_seconds": round(median(values), 3),
+        "min_seconds": round(min(values), 3),
+        "max_seconds": round(max(values), 3),
+        "stdev_seconds": (
+            round(stdev(values), 3)
+            if len(values) > 1
+            else None
+        ),
+    }
+
+def calculate_latency(
+    results: list[dict],
+    models: list[str],
+) -> dict:
+
+    output = {}
+
+    def get_request_latency(result):
+        return result.get("request_latency_seconds")
+
+    def get_total_duration(result):
+        metrics = result.get("metrics") or {}
+        return metrics.get("total_duration_ns")
+
+    def get_load_duration(result):
+        metrics = result.get("metrics") or {}
+        return metrics.get("load_duration_ns")
+
+    metrics_mapping = {
+        "request_latency": get_request_latency,
+        "model_total_duration": get_total_duration,
+        "model_load_duration": get_load_duration,
+    }
+
+    phases = [
+        "all",
+        "cold_start_candidate",
+        "warm_inference",
+    ]
+
+    for model in models:
+        model_results = [
+            r for r in results
+            if r.get("model") == model
+        ]
+
+        output[model] = {}
+
+        for metric_name, extractor in metrics_mapping.items():
+            output[model][metric_name] = {}
+
+            for phase in phases:
+                phase_results = (
+                    model_results
+                    if phase == "all"
+                    else [
+                        r for r in model_results
+                        if r.get("inference_phase") == phase
+                    ]
+                )
+
+                values = []
+
+                for result in phase_results:
+                    value = extractor(result)
+
+                    if (
+                        isinstance(value, (int, float))
+                        and not isinstance(value, bool)
+                        and math.isfinite(value)
+                        and value >= 0
+                    ):
+                        # Ollama duration metrics are in nanoseconds.
+                        if metric_name != "request_latency":
+                            value /= 1_000_000_000
+
+                        values.append(value)
+
+                output[model][metric_name][phase] = (
+                    calculate_statistics(values)
+                )
+
+    return output
+
+def calculate_response_length(
+    results: list[dict],
+    models: list[str],
+) -> dict:
+
+    output = {}
+
+    for model in models:
+
+        model_results = [
+            r for r in results
+            if r.get("model") == model
+        ]
+
+        answer_lengths = []
+        word_counts = []
+        thinking_lengths = []
+        empty_responses = 0
+
+        for result in model_results:
+
+            status = result.get("status")
+
+            # Only completed responses are included.
+            if status not in {"success", "empty_response"}:
+                continue
+
+            answer = result.get("answer", "")
+
+            if not isinstance(answer, str):
+                answer = ""
+
+            answer_lengths.append(len(answer))
+            word_counts.append(len(answer.split()))
+
+            if status == "empty_response":
+                empty_responses += 1
+
+            thinking_length = result.get("thinking_length_chars")
+
+            if (
+                isinstance(thinking_length, int)
+                and not isinstance(thinking_length, bool)
+                and thinking_length >= 0
+            ):
+                thinking_lengths.append(thinking_length)
+
+        output[model] = {
+            "response_count": len(answer_lengths),
+            "empty_response_count": empty_responses,
+
+            "characters": {
+                "average": (
+                    round(mean(answer_lengths), 1)
+                    if answer_lengths else None
+                ),
+                "total": sum(answer_lengths),
+            },
+
+            "words": {
+                "average": (
+                    round(mean(word_counts), 1)
+                    if word_counts else None
+                ),
+                "total": sum(word_counts),
+            },
+
+            "thinking_characters": {
+                "average": (
+                    round(mean(thinking_lengths), 1)
+                    if thinking_lengths else None
+                ),
+                "total": sum(thinking_lengths),
+                "available_count": len(thinking_lengths),
+            },
+        }
+
+    return output
+
+
+def calculate_metric_statistics(
+    values: list[int | float],
+    decimals: int = 3,
+) -> dict:
+
+    if not values:
+        return {
+            "count": 0,
+            "average": None,
+            "median": None,
+            "min": None,
+            "max": None,
+            "stdev": None,
+        }
+
+    return {
+        "count": len(values),
+        "average": round(mean(values), decimals),
+        "median": round(median(values), decimals),
+        "min": round(min(values), decimals),
+        "max": round(max(values), decimals),
+        "stdev": (
+            round(stdev(values), decimals)
+            if len(values) > 1
+            else None
+        ),
+    }
+
+
+def calculate_token_metrics(
+    results: list[dict],
+    models: list[str],
+) -> dict:
+
+    output = {}
+
+    metrics_mapping = {
+        "prompt_tokens": ("prompt_eval_count", False),
+        "generation_tokens": ("eval_count", False),
+        "prompt_evaluation_duration": (
+            "prompt_eval_duration_ns", True
+        ),
+        "generation_duration": (
+            "eval_duration_ns", True
+        ),
+        "prompt_tokens_per_second": (
+            "prompt_tokens_per_second", False
+        ),
+        "generation_tokens_per_second": (
+            "generation_tokens_per_second", False
+        ),
+    }
+
+    phases = [
+        "all",
+        "cold_start_candidate",
+        "warm_inference",
+    ]
+
+    for model in models:
+
+        model_results = [
+            result for result in results
+            if result.get("model") == model
+        ]
+
+        output[model] = {}
+
+        for metric_name, (source_key, is_duration) in (
+            metrics_mapping.items()
+        ):
+
+            output[model][metric_name] = {}
+
+            for phase in phases:
+
+                phase_results = (
+                    model_results
+                    if phase == "all"
+                    else [
+                        result for result in model_results
+                        if result.get("inference_phase") == phase
+                    ]
+                )
+
+                values = []
+
+                for result in phase_results:
+
+                    metrics = result.get("metrics") or {}
+                    value = metrics.get(source_key)
+
+                    if (
+                        isinstance(value, (int, float))
+                        and not isinstance(value, bool)
+                        and math.isfinite(value)
+                        and value >= 0
+                    ):
+
+                        if is_duration:
+                            value /= 1_000_000_000
+
+                        values.append(value)
+
+                decimals = 3 if is_duration else 1
+
+                output[model][metric_name][phase] = (
+                    calculate_metric_statistics(
+                        values,
+                        decimals,
+                    )
+                )
+
+    return output   
+
+
+def calculate_reliability(
+    results: list[dict],
+    models: list[str],
+) -> dict:
+
+    output = {}
+
+    terminal_statuses = {
+        "success",
+        "empty_response",
+        "timeout",
+        "error",
+    }
+
+    for model in models:
+
+        model_results = [
+            result for result in results
+            if result.get("model") == model
+        ]
+
+        counts = {
+            "success": 0,
+            "empty_response": 0,
+            "timeout": 0,
+            "error": 0,
+            "pending": 0,
+        }
+
+        attempted = 0
+
+        for result in model_results:
+
+            status = result.get("status")
+
+            if status in counts:
+                counts[status] += 1
+
+            if (
+                status in terminal_statuses
+                or result.get("request_started_at") is not None
+            ):
+                attempted += 1
+
+        planned = len(model_results)
+
+        terminal = sum(
+            counts[status]
+            for status in terminal_statuses
+        )
+
+        completion_rate = (
+            round(terminal / planned * 100, 1)
+            if planned > 0
+            else None
+        )
+
+        nonempty_response_rate = (
+            round(counts["success"] / attempted * 100, 1)
+            if attempted > 0
+            else None
+        )
+
+        output[model] = {
+            "planned": planned,
+            "attempted": attempted,
+            **counts,
+            "terminal": terminal,
+            "completion_rate_percent": completion_rate,
+            "nonempty_response_rate_percent": (
+                nonempty_response_rate
+            ),
+        }
+
+    return output
+
+
+def calculate_completion(
+    results: list[dict],
+    models: list[str],
+) -> dict:
+
+    output = {}
+
+    completion_statuses = {
+        "completed",
+        "length_limit_reached",
+        "unknown",
+        "not_returned",
+    }
+
+    execution_statuses = {
+        "success",
+        "empty_response",
+        "timeout",
+        "error",
+        "pending",
+    }
+
+    phases = {
+        "cold_start_candidate",
+        "warm_inference",
+    }
+
+    for model in models:
+
+        model_results = [
+            result for result in results
+            if result.get("model") == model
+        ]
+
+        def analyze_group(group_results):
+
+            completion_counts = {
+                status: 0
+                for status in completion_statuses
+            }
+
+            done_reason_counts = {}
+            status_completion_matrix = {
+                status: {}
+                for status in execution_statuses
+            }
+
+            for result in group_results:
+
+                completion_status = (
+                    result.get("completion_status")
+                    or "not_returned"
+                )
+
+                if completion_status not in completion_counts:
+                    completion_status = "unknown"
+
+                completion_counts[completion_status] += 1
+
+                done_reason = result.get("done_reason") or "unknown"
+
+                done_reason_counts[done_reason] = (
+                    done_reason_counts.get(done_reason, 0) + 1
+                )
+
+                execution_status = result.get("status")
+
+                if execution_status in status_completion_matrix:
+                    row = status_completion_matrix[execution_status]
+
+                    row[completion_status] = (
+                        row.get(completion_status, 0) + 1
+                    )
+
+            return {
+                "completion_status": completion_counts,
+                "done_reason": done_reason_counts,
+                "status_completion_matrix": status_completion_matrix,
+                "length_limit_count": (
+                    completion_counts["length_limit_reached"]
+                ),
+                "total": len(group_results),
+            }
+
+        output[model] = {
+            "all": analyze_group(model_results),
+            "inference_phase": {},
+        }
+
+        for phase in phases:
+
+            phase_results = [
+                result for result in model_results
+                if result.get("inference_phase") == phase
+            ]
+
+            output[model]["inference_phase"][phase] = (
+                analyze_group(phase_results)
+            )
+
+    return output
+
+
+# ============================================================
+# BUILDERS
+# ============================================================
+
+def build_evaluations(
+    results: list[dict],
+    config: dict,
+) -> list[dict]:
+
+    evaluations = []
+    question_rules = config.get("questions", {})
+
+    for result in results:
+        status = result.get("status")
+        question_id = result.get("question_id")
+        model = result.get("model")
+
+        rule = question_rules.get(question_id)
+
+        category = (
+            rule.get("category")
+            if rule
+            else result.get("category", "unknown")
+        )
+
+        evaluator_name = (
+            rule.get("type")
+            if rule
+            else None
+        )
+
+        evaluator_version = (
+            ANALYZER_VERSION
+            if evaluator_name
+            else None
+        )
+
+        # 1. Request completed with a non-empty response.
+        if status == "success":
+
+            if rule:
+                evaluation = evaluate_response(
+                    result.get("answer", ""),
+                    rule,
+                )
+            else:
+                evaluation = build_evaluation_result(
+                    judgment="MANUAL_REVIEW",
+                    reason="No evaluation rule configured.",
+                    manual_review_required=True,
+                )
+
+        # 2. Request completed but returned an empty response.
+        elif status == "empty_response":
+
+            evaluation = build_evaluation_result(
+                judgment="FAIL",
+                reason=(
+                    "The model completed the request "
+                    "but returned an empty response."
+                ),
+                functional_correctness="FAIL",
+                instruction_following="NOT_APPLICABLE",
+                format_compliance="NOT_APPLICABLE",
+                evidence=[
+                    {
+                        "type": "execution_status",
+                        "value": "empty_response",
+                    }
+                ],
+            )
+
+        # 3. Request was not successfully completed.
+        elif status in {"timeout", "error", "pending"}:
+
+            evaluation = build_evaluation_result(
+                judgment=None,
+                reason=(
+                    f"Quality evaluation skipped because "
+                    f"request status is '{status}'."
+                ),
+                evaluation_status="not_evaluated",
+            )
+
+        else:
+            evaluation = build_evaluation_result(
+                judgment=None,
+                reason=f"Unknown execution status: {status}.",
+                evaluation_status="not_evaluated",
+                manual_review_required=True,
+            )
+
+        evaluations.append({
+            "request_id": result.get("request_id"),
+            "question_id": question_id,
+            "model": model,
+            "category": category,
+
+            "execution_status": status,
+            "completion_status": result.get(
+                "completion_status"
+            ),
+
+            "evaluation_status": evaluation[
+                "evaluation_status"
+            ],
+            "judgment": evaluation["judgment"],
+
+            "functional_correctness": evaluation[
+                "functional_correctness"
+            ],
+            "instruction_following": evaluation[
+                "instruction_following"
+            ],
+            "format_compliance": evaluation[
+                "format_compliance"
+            ],
+
+            "evaluator_name": evaluator_name,
+            "evaluator_version": evaluator_version,
+
+            "evidence": evaluation["evidence"],
+            "manual_review_required": evaluation[
+                "manual_review_required"
+            ],
+            "reason": evaluation["reason"],
+        })
+
+    return evaluations
+
+
+def build_summary(
+    evaluations: list[dict],
+    models: list[str],
+) -> dict:
+
+    summary = {}
+
+    for model in models:
+        model_evaluations = [
+            evaluation
+            for evaluation in evaluations
+            if evaluation.get("model") == model
+        ]
+
+        counts = {
+            "PASS": 0,
+            "MINOR_VIOLATION": 0,
+            "FAIL": 0,
+            "MANUAL_REVIEW": 0,
+        }
+
+        evaluated_total = 0
+        not_evaluated_total = 0
+
+        for evaluation in model_evaluations:
+
+            evaluation_status = evaluation.get("evaluation_status")
+
+            if evaluation_status == "not_evaluated":
+                not_evaluated_total += 1
+                continue
+
+            if evaluation_status != "evaluated":
+                raise ValueError(
+                    f"Unknown evaluation_status: {evaluation_status}"
+                )
+
+            evaluated_total += 1
+
+            judgment = evaluation.get("judgment")
+
+            if judgment not in counts:
+                raise ValueError(
+                    f"Unknown judgment: {judgment}"
+                )
+
+            counts[judgment] += 1
+
+        total = len(model_evaluations)
+
+        summary[model] = {
+            **counts,
+            "total": total,
+            "evaluated_total": evaluated_total,
+            "not_evaluated_total": not_evaluated_total,
+            "pass_rate_percent": (
+                round(
+                    counts["PASS"] / evaluated_total * 100,
+                    1,
+                )
+                if evaluated_total
+                else None
+            ),
+        }
+
+    return summary
+
+
+def build_analysis(
+    benchmark: dict,
+    benchmark_path: Path,
+    analysis_config: dict,
+    reliability: dict,
+    completion: dict,
+    performance: dict,
+    token_metrics: dict,
+    response_length: dict,
+    evaluations: list[dict],
+    quality_summary: dict,
+) -> dict:
+
+    generated_at = datetime.now().astimezone().isoformat()
+
+    return {
+        "analysis_schema_version": ANALYSIS_SCHEMA_VERSION,
+        "analyzer_version": ANALYZER_VERSION,
+        "analysis_id": str(uuid.uuid4()),
+
+        "source": {
+            "benchmark_file": benchmark_path.name,
+            "run_id": benchmark.get("run_id"),
+            "benchmark_version": benchmark.get("benchmark_version"),
+            "benchmark_schema_version": benchmark.get("schema_version"),
+        },
+
+        "analysis_config": analysis_config,
+
+        "generated_at": generated_at,
+
+        "run_context": {
+            "run_status": benchmark.get("run_status"),
+            "started_at": benchmark.get("started_at"),
+            "finished_at": benchmark.get("finished_at"),
+            "temperature": benchmark.get("temperature"),
+            "models": benchmark.get("models", []),
+            "questions_count": benchmark.get("questions_count"),
+            "configuration": benchmark.get("configuration", {}),
+            "environment": benchmark.get("environment", {}),
+            "hardware": benchmark.get("hardware", {}),
+            "execution_summary": benchmark.get("execution_summary", {}),
+        },
+
+        "reliability": reliability,
+        "completion": completion,
+        "performance": performance,
+        "token_metrics": token_metrics,
+        "response_length": response_length,
+
+        "quality": {
+            "summary": quality_summary,
+            "evaluations": evaluations,
+        },
+    }
+
+
+def build_judgment(
+    benchmark: dict,
+    benchmark_path: Path,
+    analysis_path: Path,
+    config_identity: dict,
+    evaluations: list[dict],
+    model_summary: dict,
+) -> dict:
+
+    generated_at = datetime.now().astimezone().isoformat()
+
+    return {
+        "judgment_schema_version": JUDGMENT_SCHEMA_VERSION,
+        "analyzer_version": ANALYZER_VERSION,
+        "judgment_id": str(uuid.uuid4()),
+
+        "source": {
+            "benchmark_file": benchmark_path.name,
+            "analysis_file": analysis_path.name,
+            "run_id": benchmark.get("run_id"),
+        },
+
+        "config_identity": config_identity,
+
+        "generated_at": generated_at,
+
+        "overall_policy": {
+            "precedence": [
+                "FAIL",
+                "MINOR_VIOLATION",
+                "MANUAL_REVIEW",
+                "PASS",
+            ],
+            "aggregation": "highest_severity",
+        },
+
+        "model_summary": model_summary,
+
+        "evaluations": evaluations,
+    }
+
+
+def build_config_identity(
+    config_path: Path,
+    analysis_config: dict,
+) -> dict:
+
+    config_hash = hashlib.sha256(
+        config_path.read_bytes()
+    ).hexdigest()
+
+    config_version = analysis_config.get("config_version")
+
+    if not config_version:
+        raise ValueError(
+            "Missing config_version in analysis configuration"
+        )
+
+    return {
+        "file": config_path.name,
+        "version": config_version,
+        "hash": config_hash,
+    }
+
+
+# ============================================================
+# PRINTERS
+# ============================================================
+
+def print_latency_table(latency: dict) -> None:
+
+    print()
+    print("=" * 112)
+    print("LATENCY ANALYSIS")
+    print("=" * 112)
+
+    print(
+        f"{'MODEL':<22}"
+        f"{'METRIC':<25}"
+        f"{'PHASE':<23}"
+        f"{'COUNT':>7}"
+        f"{'AVG':>9}"
+        f"{'MEDIAN':>10}"
+        f"{'MIN':>9}"
+        f"{'MAX':>9}"
+        f"{'STDEV':>10}"
+    )
+
+    print("-" * 112)
+
+    metric_labels = {
+        "request_latency": "Request Latency",
+        "model_total_duration": "Model Total Duration",
+        "model_load_duration": "Model Load Duration",
+    }
+
+    phase_labels = {
+        "all": "All",
+        "cold_start_candidate": "Cold Start",
+        "warm_inference": "Warm Inference",
+    }
+
+    def format_value(value):
+        return f"{value:.3f}" if value is not None else "N/A"
+
+    for model, model_metrics in latency.items():
+
+        for metric_name, metric_label in metric_labels.items():
+
+            phase_data = model_metrics.get(metric_name, {})
+
+            for phase, phase_label in phase_labels.items():
+
+                stats = phase_data.get(phase, {})
+
+                print(
+                    f"{model:<22}"
+                    f"{metric_label:<25}"
+                    f"{phase_label:<23}"
+                    f"{stats.get('count', 0):>7}"
+                    f"{format_value(stats.get('average_seconds')):>9}"
+                    f"{format_value(stats.get('median_seconds')):>10}"
+                    f"{format_value(stats.get('min_seconds')):>9}"
+                    f"{format_value(stats.get('max_seconds')):>9}"
+                    f"{format_value(stats.get('stdev_seconds')):>10}"
+                )
+
+            print("-" * 112)
+
+
+def print_judgment_table(
+    summary: dict,
+    latency: dict,
+    response_length: dict,
+) -> None:
+
+    print()
+    print("=" * 125)
+    print("MODEL JUDGMENT SUMMARY")
+    print("=" * 125)
+
+    print(
+        f"{'MODEL':<22}"
+        f"{'PASS':>7}"
+        f"{'MINOR':>8}"
+        f"{'FAIL':>7}"
+        f"{'MANUAL':>8}"
+        f"{'EVAL':>8}"
+        f"{'NOT EVAL':>10}"
+        f"{'PASS %':>9}"
+        f"{'AVG SEC':>11}"
+        f"{'AVG CHARS':>12}"
+    )
+
+    print("-" * 125)
+
+    def format_value(value, decimals=1):
+        return (
+            f"{value:.{decimals}f}"
+            if value is not None
+            else "N/A"
+        )
+
+    for model, values in summary.items():
+
+        request_latency = (
+            latency.get(model, {})
+            .get("request_latency", {})
+            .get("all", {})
+            .get("average_seconds")
+        )
+
+        average_chars = (
+            response_length.get(model, {})
+            .get("characters", {})
+            .get("average")
+        )
+
+        print(
+            f"{model:<22}"
+            f"{values['PASS']:>7}"
+            f"{values['MINOR_VIOLATION']:>8}"
+            f"{values['FAIL']:>7}"
+            f"{values['MANUAL_REVIEW']:>8}"
+            f"{values['evaluated_total']:>8}"
+            f"{values['not_evaluated_total']:>10}"
+            f"{format_value(values['pass_rate_percent']):>9}"
+            f"{format_value(request_latency, 3):>11}"
+            f"{format_value(average_chars):>12}"
+        )
+
+    print("-" * 125)
+
+
+def print_findings(evaluations: list[dict]) -> None:
+
+    findings = [
+        e for e in evaluations
+        if (
+            e.get("evaluation_status") == "evaluated"
+            and e.get("judgment") != "PASS"
+        )
+    ]
+
+    not_evaluated = [
+        e for e in evaluations
+        if e.get("evaluation_status") == "not_evaluated"
+    ]
+
+    invalid_records = [
+        e for e in evaluations
+        if e.get("evaluation_status") not in {
+            "evaluated",
+            "not_evaluated",
+        }
+    ]
+
+    print()
+    print("=" * 90)
+    print("QUALITY FINDINGS")
+    print("=" * 90)
+
+    print(f"Total evaluations: {len(evaluations)}")
+    print(f"Quality findings: {len(findings)}")
+    print(f"Not evaluated: {len(not_evaluated)}")
+    print(f"Invalid records: {len(invalid_records)}")
+
+    print("-" * 90)
+
+    if not findings:
+        print("No quality findings.")
+    else:
+        for evaluation in findings:
+
+            print(
+                f"{evaluation.get('question_id', 'N/A')} | "
+                f"{evaluation.get('model', 'N/A')} | "
+                f"{evaluation.get('judgment', 'N/A')}"
+            )
+
+            print(
+                f"  Execution: "
+                f"{evaluation.get('execution_status', 'N/A')}"
+            )
+
+            print(
+                f"  Completion: "
+                f"{evaluation.get('completion_status', 'N/A')}"
+            )
+
+            if evaluation.get("manual_review_required"):
+                print("  Manual review required: YES")
+
+            print(
+                f"  Reason: "
+                f"{evaluation.get('reason') or 'No reason provided.'}"
+            )
+
+            print("-" * 90)
+
+    print()
+    print("=" * 90)
+    print("NOT EVALUATED")
+    print("=" * 90)
+
+    if not not_evaluated:
+        print("All evaluations were processed.")
+    else:
+        for evaluation in not_evaluated:
+
+            print(
+                f"{evaluation.get('question_id', 'N/A')} | "
+                f"{evaluation.get('model', 'N/A')} | "
+                f"{evaluation.get('execution_status', 'N/A')}"
+            )
+
+            print(
+                f"  Completion: "
+                f"{evaluation.get('completion_status', 'N/A')}"
+            )
+
+            print(
+                f"  Reason: "
+                f"{evaluation.get('reason') or 'No reason provided.'}"
+            )
+
+            print("-" * 90)
+
+    print()
+    print("=" * 90)
+    print("INVALID EVALUATION RECORDS")
+    print("=" * 90)
+
+    if not invalid_records:
+        print("No invalid evaluation records.")
+    else:
+        for evaluation in invalid_records:
+
+            print(
+                f"{evaluation.get('question_id', 'N/A')} | "
+                f"{evaluation.get('model', 'N/A')}"
+            )
+
+            print(
+                f"  Evaluation status: "
+                f"{evaluation.get('evaluation_status', 'MISSING')}"
+            )
+
+            print(
+                f"  Judgment: "
+                f"{evaluation.get('judgment', 'N/A')}"
+            )
+
+            print("-" * 90)
+
+
+# ============================================================
+# MAIN AUXILIARY FUNCTIONS
+# ============================================================
+
+def normalize_evaluation_config(config: dict) -> dict:
+
+    normalized_config = deepcopy(config)
+
+    questions = normalized_config.get("questions")
+
+    if not isinstance(questions, dict):
+        raise ValueError("'questions' must be a dictionary")
+
+    def validate_terms(value, field_name):
+        if (
+            not isinstance(value, list)
+            or not value
+            or not all(
+                isinstance(item, str) and item.strip()
+                for item in value
+            )
+        ):
+            raise ValueError(
+                f"'{field_name}' must be a non-empty list of strings"
+            )
+
+    def validate_groups(value, field_name):
+        if not isinstance(value, list) or not value:
+            raise ValueError(
+                f"'{field_name}' must be a non-empty list of groups"
+            )
+
+        for group in value:
+            validate_terms(group, field_name)
+
+    for question_id, rule in questions.items():
+
+        if not isinstance(rule, dict):
+            raise ValueError(
+                f"Rule for {question_id} must be a dictionary"
+            )
+
+        evaluator_type = rule.get("type")
+
+        # ----------------------------------------------------
+        # KEYWORD
+        # ----------------------------------------------------
+        if evaluator_type == "keyword":
+
+            if "required_all" in rule:
+                if "all_of" in rule:
+                    raise ValueError(
+                        f"{question_id}: use either "
+                        "'required_all' or 'all_of', not both"
+                    )
+
+                rule["all_of"] = rule.pop("required_all")
+
+            if "required_any" in rule:
+                if "any_of" in rule:
+                    raise ValueError(
+                        f"{question_id}: use either "
+                        "'required_any' or 'any_of', not both"
+                    )
+
+                rule["any_of"] = rule.pop("required_any")
+
+            for field in ("all_of", "any_of"):
+                if field in rule:
+                    validate_terms(rule[field], field)
+
+        # ----------------------------------------------------
+        # SEMANTIC CONCEPTS
+        # ----------------------------------------------------
+        elif evaluator_type == "semantic_concepts":
+
+            if "required_groups" in rule:
+
+                if "all_of" in rule or "any_of" in rule:
+                    raise ValueError(
+                        f"{question_id}: 'required_groups' "
+                        "cannot be combined with 'all_of' or 'any_of'"
+                    )
+
+                if "minimum_groups" in rule:
+                    rule["any_of"] = rule.pop("required_groups")
+                else:
+                    rule["all_of"] = rule.pop("required_groups")
+
+            for field in ("all_of", "any_of"):
+                if field in rule:
+                    validate_groups(rule[field], field)
+
+            if "forbidden_claims" in rule:
+                validate_groups(
+                    rule["forbidden_claims"],
+                    "forbidden_claims",
+                )
+
+            if "minimum_groups" in rule:
+                minimum_groups = rule["minimum_groups"]
+                any_of = rule.get("any_of", [])
+
+                if (
+                    not isinstance(minimum_groups, int)
+                    or isinstance(minimum_groups, bool)
+                    or minimum_groups < 1
+                ):
+                    raise ValueError(
+                        f"{question_id}: minimum_groups "
+                        "must be a positive integer"
+                    )
+
+                if not any_of or minimum_groups > len(any_of):
+                    raise ValueError(
+                        f"{question_id}: minimum_groups cannot "
+                        "exceed the number of any_of groups"
+                    )
+
+        # ----------------------------------------------------
+        # UNCERTAINTY
+        # ----------------------------------------------------
+        elif evaluator_type == "uncertainty":
+
+            validate_terms(
+                rule.get("required_any"),
+                "required_any",
+            )
+
+            for field in (
+                "confident_claim_markers",
+                "tentative_claim_markers",
+            ):
+                if field in rule:
+                    validate_terms(rule[field], field)
+
+        # ----------------------------------------------------
+        # EXACT WORD COUNT
+        # ----------------------------------------------------
+        elif evaluator_type == "exact_word_count":
+
+            expected_words = rule.get("expected_words")
+
+            if (
+                not isinstance(expected_words, int)
+                or isinstance(expected_words, bool)
+                or expected_words < 0
+            ):
+                raise ValueError(
+                    f"{question_id}: expected_words "
+                    "must be a non-negative integer"
+                )
+
+        # ----------------------------------------------------
+        # PYTHON FUNCTION
+        # ----------------------------------------------------
+        elif evaluator_type == "python_function":
+
+            if "allow_code_fences" in rule:
+                if not isinstance(rule["allow_code_fences"], bool):
+                    raise ValueError(
+                        f"{question_id}: allow_code_fences "
+                        "must be a boolean"
+                    )
+
+            if "forbidden_prose_markers" in rule:
+                validate_terms(
+                    rule["forbidden_prose_markers"],
+                    "forbidden_prose_markers",
+                )
+
+        else:
+            raise ValueError(
+                f"{question_id}: unsupported evaluator type "
+                f"'{evaluator_type}'"
+            )
+
+    return normalized_config
+
+
+def load_analysis_inputs() -> tuple[Path, dict, dict]:
+
+    # 1. Load configuration and benchmark
+    config = load_json(CONFIG_PATH)
+    benchmark_path, benchmark = load_benchmark()
+
+    # 2. Validate benchmark schema version
+    if benchmark.get("schema_version") != "4.0":
+        raise ValueError(
+            "Unsupported benchmark schema version. "
+            "Expected V4 (4.0)."
+        )
+
+    if benchmark.get("benchmark_version") != "4.0":
+        raise ValueError(
+            "Unsupported benchmark version. "
+            "Expected 4.0."
+        )
+
+    # 3. Validate required benchmark fields
+    required_benchmark_fields = [
+        "run_id",
+        "benchmark_version",
+        "run_status",
+        "temperature",
+        "questions_count",
+        "models",
+        "results",
+    ]
+
+    missing_fields = [
+        field
+        for field in required_benchmark_fields
+        if field not in benchmark
+    ]
+
+    if missing_fields:
+        raise ValueError(
+            f"Benchmark is missing required fields: {missing_fields}"
+        )
+
+    # 4. Validate run status
+    valid_run_statuses = {
+        "running",
+        "completed",
+        "interrupted",
+        "failed",
+    }
+
+    if benchmark["run_status"] not in valid_run_statuses:
+        raise ValueError(
+            f"Invalid benchmark run_status: "
+            f"{benchmark['run_status']}"
+        )
+
+    # 5. Validate questions count
+    questions_count = benchmark["questions_count"]
+
+    if (
+        not isinstance(questions_count, int)
+        or isinstance(questions_count, bool)
+        or questions_count < 0
+    ):
+        raise ValueError(
+            "Benchmark questions_count must be a "
+            "non-negative integer."
+        )
+
+    # 6. Validate models
+    models = benchmark["models"]
+
+    if (
+        not isinstance(models, list)
+        or not models
+        or not all(
+            isinstance(model, str) and model.strip()
+            for model in models
+        )
+    ):
+        raise ValueError(
+            "Benchmark models must be a non-empty list "
+            "of non-empty strings."
+        )
+
+        # 7. Validate results
+    results = benchmark["results"]
+
+    if not isinstance(results, list):
+        raise ValueError(
+            "Benchmark results must be a list."
+        )
+
+    validate_benchmark_results(
+        results=results,
+        models=models,
+    )
+
+    # 8. Validate analysis configuration
+    if not isinstance(config.get("config_version"), str) or not config["config_version"].strip():
+        raise ValueError(
+            "Analysis configuration must contain "
+            "a non-empty string config_version."
+        )
+
+    if not isinstance(config.get("questions"), dict):
+        raise ValueError(
+            "Analysis configuration 'questions' must be a dictionary."
+        )
+
+    return benchmark_path, benchmark, config
+
+
+def calculate_analysis_metrics(benchmark: dict) -> dict:
+    """
+    Calculate all objective benchmark metrics.
+    """
+
+    results = benchmark["results"]
+    models = benchmark["models"]
+
+    metrics = {
+        "reliability": calculate_reliability(
+            results,
+            models,
+        ),
+
+        "completion": calculate_completion(
+            results,
+            models,
+        ),
+
+        "performance": calculate_latency(
+            results,
+            models,
+        ),
+
+        "token_metrics": calculate_token_metrics(
+            results,
+            models,
+        ),
+
+        "response_length": calculate_response_length(
+            results,
+            models,
+        ),
+    }
+
+    return metrics
+
+
+def evaluate_quality(
+    benchmark: dict,
+    normalized_config: dict,
+) -> tuple[list[dict], dict]:
+    """
+    Evaluate response quality and build model summaries.
+    """
+
+    results = benchmark["results"]
+    models = benchmark["models"]
+
+    evaluations = build_evaluations(
+        results,
+        normalized_config,
+    )
+
+    quality_summary = build_summary(
+        evaluations,
+        models,
+    )
+
+    return evaluations, quality_summary
+
+
+def save_analysis_report(
+    benchmark: dict,
+    benchmark_path: Path,
+    analysis_config: dict,
+    metrics: dict,
+    evaluations: list[dict],
+    quality_summary: dict,
+) -> Path:
+    """
+    Build and save the Analysis V4 report.
+    """
+
+    analysis = build_analysis(
+        benchmark=benchmark,
+        benchmark_path=benchmark_path,
+        analysis_config=analysis_config,
+        reliability=metrics["reliability"],
+        completion=metrics["completion"],
+        performance=metrics["performance"],
+        token_metrics=metrics["token_metrics"],
+        response_length=metrics["response_length"],
+        evaluations=evaluations,
+        quality_summary=quality_summary,
+    )
+
+    timestamp = datetime.now().astimezone().strftime(
+        "%Y%m%d_%H%M%S_%f"
+    )
+
+    analysis_path = (
+        RESULTS_DIR
+        / f"analysis_{benchmark['run_id']}_{timestamp}.json"
+    )
+
+    save_json(
+        analysis_path,
+        analysis,
+    )
+
+    return analysis_path
+
+
+def save_judgment_report(
+    benchmark: dict,
+    benchmark_path: Path,
+    analysis_path: Path,
+    analysis_config: dict,
+    evaluations: list[dict],
+    quality_summary: dict,
+) -> Path:
+    """
+    Build and save the Judgment V4 report.
+    """
+
+    config_identity = build_config_identity(
+        CONFIG_PATH,
+        analysis_config,
+    )
+
+    judgment = build_judgment(
+        benchmark=benchmark,
+        benchmark_path=benchmark_path,
+        analysis_path=analysis_path,
+        config_identity=config_identity,
+        evaluations=evaluations,
+        model_summary=quality_summary,
+    )
+
+    timestamp = datetime.now().astimezone().strftime(
+        "%Y%m%d_%H%M%S_%f"
+    )
+
+    judgment_path = (
+        RESULTS_DIR
+        / f"judgment_{benchmark['run_id']}_{timestamp}.json"
+    )
+
+    save_json(
+        judgment_path,
+        judgment,
+    )
+
+    return judgment_path
+
+
+def print_analysis_results(
+    metrics: dict,
+    evaluations: list[dict],
+    quality_summary: dict,
+    analysis_path: Path,
+    judgment_path: Path,
+) -> None:
+    """
+    Display analysis results and report locations.
+    """
+
+    print_latency_table(
+        metrics["performance"]
+    )
+
+    print_judgment_table(
+        quality_summary,
+        metrics["performance"],
+        metrics["response_length"],
+    )
+
+    print_findings(evaluations)
+
+    print()
+    print("=" * 72)
+    print("ANALYSIS COMPLETE")
+    print("=" * 72)
+
+    print("\nAnalysis saved to:")
+    print(analysis_path)
+
+    print("\nJudgment saved to:")
+    print(judgment_path)
+
+
+
+def validate_benchmark_results(
+    results: list[dict],
+    models: list[str],
+) -> None:
+
+    errors = []
+    request_ids = set()
+
+    allowed_statuses = {
+        "pending",
+        "success",
+        "empty_response",
+        "timeout",
+        "error",
+    }
+
+    allowed_phases = {
+        "cold_start_candidate",
+        "warm_inference",
+    }
+
+    allowed_completion_statuses = {
+        "completed",
+        "length_limit_reached",
+        "unknown",
+        "not_returned",
+    }
+
+    if not isinstance(results, list):
+        raise ValueError("Benchmark results must be a list.")
+
+    for index, record in enumerate(results):
+
+        prefix = f"results[{index}]"
+
+        if not isinstance(record, dict):
+            errors.append(
+                f"{prefix}: expected a dictionary."
+            )
+            continue
+
+        # Identity fields
+
+        for field in ("request_id", "question_id", "model"):
+            value = record.get(field)
+
+            if not isinstance(value, str) or not value.strip():
+                errors.append(
+                    f"{prefix}.{field}: expected a non-empty string."
+                )
+
+        request_id = record.get("request_id")
+
+        if isinstance(request_id, str) and request_id:
+
+            if request_id in request_ids:
+                errors.append(
+                    f"{prefix}.request_id: duplicate ID '{request_id}'."
+                )
+
+            request_ids.add(request_id)
+
+        # Model consistency
+
+        model = record.get("model")
+
+        if isinstance(model, str) and model not in models:
+            errors.append(
+                f"{prefix}.model: unknown model '{model}'."
+            )
+
+        # Execution status
+
+        if record.get("status") not in allowed_statuses:
+            errors.append(
+                f"{prefix}.status: invalid value "
+                f"'{record.get('status')}'."
+            )
+
+        # Inference phase
+
+        if record.get("inference_phase") not in allowed_phases:
+            errors.append(
+                f"{prefix}.inference_phase: invalid value "
+                f"'{record.get('inference_phase')}'."
+            )
+
+        # Completion status
+
+        if record.get("completion_status") not in allowed_completion_statuses:
+            errors.append(
+                f"{prefix}.completion_status: invalid value "
+                f"'{record.get('completion_status')}'."
+            )
+
+        # Answer
+
+        if not isinstance(record.get("answer"), str):
+            errors.append(
+                f"{prefix}.answer: expected a string."
+            )
+
+        # Metrics
+
+        metrics = record.get("metrics")
+
+        if not isinstance(metrics, dict):
+            errors.append(
+                f"{prefix}.metrics: expected a dictionary."
+            )
+            continue
+
+        for metric_name, value in metrics.items():
+
+            if value is None:
+                continue
+
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(value)
+                or value < 0
+            ):
+                errors.append(
+                    f"{prefix}.metrics.{metric_name}: "
+                    f"expected a finite non-negative number or None."
+                )
+
+    if errors:
+        details = "\n".join(
+            f"- {error}" for error in errors
+        )
+
+        raise ValueError(
+            "Benchmark result validation failed:\n"
+            f"{details}"
+        )
+
+
+# ============================================================
+# MAIN
+# ============================================================
+
+def main() -> None:
+
+    print("=" * 72)
+    print("OLLAMA LLM BENCHMARK ANALYZER V4")
+    print("=" * 72)
+
+    # 1. Load input data
+    benchmark_path, benchmark, config = load_analysis_inputs()
+
+    print(f"\nSource:       {benchmark_path.name}")
+    print(f"Temperature:  {benchmark['temperature']}")
+    print(f"Questions:    {benchmark['questions_count']}")
+    print(f"Models:       {', '.join(benchmark['models'])}")
+
+    # 2. Normalize evaluation configuration
+    normalized_config = normalize_evaluation_config(config)
+
+    # 3. Calculate objective metrics
+    metrics = calculate_analysis_metrics(benchmark)
+
+    # 4. Evaluate response quality
+    evaluations, quality_summary = evaluate_quality(
+        benchmark,
+        normalized_config,
+    )
+
+    # 5. Build and save Analysis Report
+    analysis_path = save_analysis_report(
+        benchmark=benchmark,
+        benchmark_path=benchmark_path,
+        analysis_config=config,
+        metrics=metrics,
+        evaluations=evaluations,
+        quality_summary=quality_summary,
+    )
+
+    # 6. Build and save Judgment Report
+    judgment_path = save_judgment_report(
+        benchmark=benchmark,
+        benchmark_path=benchmark_path,
+        analysis_path=analysis_path,
+        analysis_config=config,
+        evaluations=evaluations,
+        quality_summary=quality_summary,
+    )
+
+    # 7. Display results
+    print_analysis_results(
+        metrics=metrics,
+        evaluations=evaluations,
+        quality_summary=quality_summary,
+        analysis_path=analysis_path,
+        judgment_path=judgment_path,
+    )
+
+
+if __name__ == "__main__":
+    main()

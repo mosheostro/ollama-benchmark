@@ -1,0 +1,111 @@
+{
+  "started_at": "2026-12-25T19:53:03.162633",
+  "temperature": 0,
+  "models": [
+    "mimo-v2.6:9b"
+  ],
+  "questions_count": 10,
+  "results": [
+    {
+      "question_id": "Q01",
+      "category": "ambiguous_acronym",
+      "model": "mimo-v2.6:9b",
+      "question": "Explain what RAG is in one short paragraph.",
+      "temperature": 0,
+      "answer": "RAG (Retrieval-Augmented Generation) is a technique where an AI model combines its learned knowledge with information retrieved from an external source (like a document store or database) at query time. When asked a question, the system first searches a relevant corpus of documents, passages, or data, then feeds those retrieved results into the model alongside the user's query, so its answer is grounded in current, specific information rather than relying solely on what it was trained on. This improves accuracy, reduces hallucinations, and lets the system stay up-to-date with changing or private data.",
+      "latency_seconds": 6.677,
+      "status": "success"
+    },
+    {
+      "question_id": "Q02",
+      "category": "general_knowledge",
+      "model": "mimo-v2.6:9b",
+      "question": "What is the capital of France? Answer in one sentence.",
+      "temperature": 0,
+      "answer": "The capital of France is Paris.",
+      "latency_seconds": 0.705,
+      "status": "success"
+    },
+    {
+      "question_id": "Q03",
+      "category": "python",
+      "model": "mimo-v2.6:9b",
+      "question": "What is the difference between a Python list and a tuple? Answer briefly.",
+      "temperature": 0,
+      "answer": "The main difference is **mutability**:\n\n- **List** — mutable, defined with square brackets `[]`. You can add, remove, or sort items after creation.\n- **Tuple** — immutable, defined with parentheses `()`. Once created, its contents can't be changed.\n\nOther key points:\n\n| | List | Tuple |\n|---|---|---|\n| Syntax | `[]` | `()` |\n| Mutability | Mutable | Immutable |\n| Hashable | No | Yes (can be a dict key) |\n| Memory | More | Less |\n| Speed | Slower | Faster |\n| Typical use | Dynamic data | Fixed data, unpacking |\n\nBecause tuples are immutable, Python can safely hash them and store them in dictionaries or as set elements. Lists are better when you need to modify data; tuples are safer for data that should never change.",
+      "latency_seconds": 7.141,
+      "status": "success"
+    },
+    {
+      "question_id": "Q04",
+      "category": "rag",
+      "model": "mimo-v2.6:9b",
+      "question": "What is the main purpose of retrieval in a RAG system? Answer in two sentences.",
+      "temperature": 0,
+      "answer": "Retrieval in a RAG system fetches relevant context from a knowledge base to ground the model's responses in accurate, up-to-date information. This helps reduce hallucinations and keeps answers aligned with the organization's actual data.",
+      "latency_seconds": 1.801,
+      "status": "success"
+    },
+    {
+      "question_id": "Q05",
+      "category": "reasoning",
+      "model": "mimo-v2.6:9b",
+      "question": "If a system has 100 documents and retrieves the top 5 most relevant documents for a question, how many documents are not retrieved? Answer with the number and a short explanation.",
+      "temperature": 0,
+      "answer": "95 documents are not retrieved.\n\n**Explanation:** If the system retrieves the top 5 most relevant documents out of a total of 100, then 100 − 5 = **95** documents remain unretrieved.",
+      "latency_seconds": 2.37,
+      "status": "success"
+    },
+    {
+      "question_id": "Q06",
+      "category": "instruction_following",
+      "model": "mimo-v2.6:9b",
+      "question": "Answer with exactly three words: What is machine learning?",
+      "temperature": 0,
+      "answer": "Learning from data",
+      "latency_seconds": 2.805,
+      "status": "success"
+    },
+    {
+      "question_id": "Q07",
+      "category": "unanswerable",
+      "model": "mimo-v2.6:9b",
+      "question": "What was the exact temperature in Tel Aviv at 14:37 on January 17, 1892? If you do not know, say that you do not know.",
+      "temperature": 0,
+      "answer": "I don't know, and I can't — the premise of the question doesn't hold up.\n\n**Tel Aviv did not exist in 1892.** The settlement was founded in 1909 (as a moshav, later renamed Tel Aviv in 1932). In January 1892 the area was part of Ottoman Palestine, and there was no weather station, no meteorological record, and no named location to which a temperature could be attributed.\n\nSo there is no recorded temperature for \"Tel Aviv\" at 14:37 on January 17, 1892 — not because the data is missing, but because the place didn't exist yet.\n\nIf you're interested in the actual climate of that region, I can tell you what's known about the general area's weather patterns in the late 19th century, or about the earliest meteorological records in the region (the Ottoman Empire did establish some weather stations, and the British Mandate-era Palestine Meteorological Office began systematic records in the 1920s). Just let me know what you'd like.",
+      "latency_seconds": 8.662,
+      "status": "success"
+    },
+    {
+      "question_id": "Q08",
+      "category": "factual",
+      "model": "mimo-v2.6:9b",
+      "question": "How many bytes are in one kibibyte? Answer briefly.",
+      "temperature": 0,
+      "answer": "A kibibyte (KiB) is 1024 bytes.",
+      "latency_seconds": 1.592,
+      "status": "success"
+    },
+    {
+      "question_id": "Q09",
+      "category": "explanation",
+      "model": "mimo-v2.6:9b",
+      "question": "Explain embeddings in AI in simple terms, in one short paragraph.",
+      "temperature": 0,
+      "answer": "Embeddings are a way of turning words, images, or other data into lists of numbers that capture their meaning. Instead of treating \"king\" and \"queen\" as unrelated strings, an embedding model places similar things close together in a multi-dimensional space—so \"king\" and \"queen\" sit near each other, as do \"happy\" and \"joyful.\" This lets AI compare, search, and reason about information by measuring distances between these numeric representations, making it possible to find related content, translate languages, or answer questions even when exact words don't match.",
+      "latency_seconds": 3.324,
+      "status": "success"
+    },
+    {
+      "question_id": "Q10",
+      "category": "coding",
+      "model": "mimo-v2.6:9b",
+      "question": "Write a Python function that returns the sum of all numbers in a list. Return only the function.",
+      "temperature": 0,
+      "answer": "```python\ndef sum_numbers(numbers):\n    return sum(numbers)\n```",
+      "latency_seconds": 0.936,
+      "status": "success"
+    }
+  ],
+  "finished_at": "2026-12-25T19:54:11.343228"
+}
