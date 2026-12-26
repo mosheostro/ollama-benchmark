@@ -397,5 +397,46 @@ class PythonFunctionTest(unittest.TestCase):
         )
 
 
+
+class DimensionsTest(unittest.TestCase):
+
+    def dimensions(self, question_id, answer):
+        result = analyzer.evaluate_response(
+            answer, CONFIG["questions"][question_id]
+        )
+        return (
+            result["functional_correctness"],
+            result["instruction_following"],
+        )
+
+    def test_unchecked_dimensions_are_not_applicable(self):
+        for question_id, answer, functional in (
+            ("Q02", "Paris", "PASS"),
+            ("Q02", "Lyon", "FAIL"),
+            ("Q03", "Lists are mutable, tuples are immutable.", "PASS"),
+            ("Q04", "Nothing", "FAIL"),
+        ):
+            with self.subTest(question=question_id, answer=answer):
+                self.assertEqual(
+                    (functional, "NOT_APPLICABLE"),
+                    self.dimensions(question_id, answer),
+                )
+
+        self.assertEqual(
+            ("NOT_APPLICABLE", "PASS"),
+            self.dimensions("Q06", "Dogs eat bones"),
+        )
+
+    def test_undecided_dimensions_need_review(self):
+        self.assertEqual(
+            ("MANUAL_REVIEW", "NOT_APPLICABLE"),
+            self.dimensions("Q02", "Paris is not the capital"),
+        )
+        self.assertEqual(
+            ("MANUAL_REVIEW", "PASS"),
+            self.dimensions("Q10", "def f(xs):\n    return sum(xs) + 1"),
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

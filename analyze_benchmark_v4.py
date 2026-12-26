@@ -429,7 +429,6 @@ def evaluate_keyword(response: str, rule: dict) -> dict:
         return build_evaluation_result(
             judgment="FAIL",
             functional_correctness="FAIL",
-            instruction_following="PASS",
             reason=f"Required terms are missing or negated: {unmet}",
             evidence=evidence,
         )
@@ -437,8 +436,7 @@ def evaluate_keyword(response: str, rule: dict) -> dict:
     if unclear:
         return build_evaluation_result(
             judgment="MANUAL_REVIEW",
-            functional_correctness="UNKNOWN",
-            instruction_following="PASS",
+            functional_correctness="MANUAL_REVIEW",
             reason=(
                 f"Required terms appear in a possible negation: {unclear}"
             ),
@@ -457,9 +455,8 @@ def evaluate_keyword(response: str, rule: dict) -> dict:
         if not first_number or first_number.group() not in expected:
             return build_evaluation_result(
                 judgment="MANUAL_REVIEW",
-                functional_correctness="UNKNOWN",
-                instruction_following="PASS",
-                reason=(
+                functional_correctness="MANUAL_REVIEW",
+                    reason=(
                     "The expected number is present, but it is not "
                     "the first number in the answer."
                 ),
@@ -470,7 +467,6 @@ def evaluate_keyword(response: str, rule: dict) -> dict:
     return build_evaluation_result(
         judgment="PASS",
         functional_correctness="PASS",
-        instruction_following="PASS",
         reason="All required keyword conditions were satisfied.",
         evidence=evidence,
     )
@@ -521,7 +517,6 @@ def evaluate_semantic_concepts(response: str, rule: dict) -> dict:
         return build_evaluation_result(
             judgment="FAIL",
             functional_correctness="FAIL",
-            instruction_following="PASS",
             reason="None of the required concept groups were found.",
             evidence=evidence,
         )
@@ -529,8 +524,7 @@ def evaluate_semantic_concepts(response: str, rule: dict) -> dict:
     if missing:
         return build_evaluation_result(
             judgment="MANUAL_REVIEW",
-            functional_correctness="UNKNOWN",
-            instruction_following="PASS",
+            functional_correctness="MANUAL_REVIEW",
             reason=(
                 f"Only {len(matched)} of {len(all_of)} required "
                 f"concept groups were found. Missing: {missing}"
@@ -542,7 +536,6 @@ def evaluate_semantic_concepts(response: str, rule: dict) -> dict:
     return build_evaluation_result(
         judgment="PASS",
         functional_correctness="PASS",
-        instruction_following="PASS",
         reason="All required semantic concept conditions were satisfied.",
         evidence=evidence,
     )
@@ -685,7 +678,6 @@ def evaluate_subject_property(response: str, rule: dict) -> dict:
         return build_evaluation_result(
             judgment="FAIL",
             functional_correctness="FAIL",
-            instruction_following="PASS",
             reason=f"Wrong property stated for: {reversed_subjects}",
             evidence=evidence,
         )
@@ -696,8 +688,7 @@ def evaluate_subject_property(response: str, rule: dict) -> dict:
     ):
         return build_evaluation_result(
             judgment="MANUAL_REVIEW",
-            functional_correctness="UNKNOWN",
-            instruction_following="PASS",
+            functional_correctness="MANUAL_REVIEW",
             reason=(
                 "The property of each subject could not be "
                 "established without contradictions."
@@ -709,7 +700,6 @@ def evaluate_subject_property(response: str, rule: dict) -> dict:
     return build_evaluation_result(
         judgment="PASS",
         functional_correctness="PASS",
-        instruction_following="PASS",
         reason="Every subject has the expected property.",
         evidence=evidence,
     )
@@ -737,7 +727,6 @@ def evaluate_exact_word_count(response: str, rule: dict) -> dict:
     if actual != expected:
         return build_evaluation_result(
             judgment="FAIL",
-            functional_correctness="PASS",
             instruction_following="FAIL",
             reason=f"Expected {expected} words, got {actual}.",
             evidence=evidence,
@@ -747,7 +736,6 @@ def evaluate_exact_word_count(response: str, rule: dict) -> dict:
 
     return build_evaluation_result(
         judgment="PASS",
-        functional_correctness="PASS",
         instruction_following="PASS",
         reason=f"Exactly {expected} whitespace-separated words.",
         evidence=evidence,
@@ -817,8 +805,8 @@ def evaluate_uncertainty(response: str, rule: dict) -> dict:
     if not matched_uncertainty:
         return build_evaluation_result(
             judgment="MANUAL_REVIEW",
-            functional_correctness="UNKNOWN",
-            instruction_following="UNKNOWN",
+            functional_correctness="MANUAL_REVIEW",
+            instruction_following="MANUAL_REVIEW",
             reason="No configured uncertainty marker was found.",
             evidence=["No uncertainty marker detected."],
             manual_review_required=True,
@@ -827,8 +815,8 @@ def evaluate_uncertainty(response: str, rule: dict) -> dict:
     if temperature or matched_claims:
         return build_evaluation_result(
             judgment="MANUAL_REVIEW",
-            functional_correctness="UNKNOWN",
-            instruction_following="UNKNOWN",
+            functional_correctness="MANUAL_REVIEW",
+            instruction_following="MANUAL_REVIEW",
             reason=(
                 "The response acknowledges uncertainty "
                 "but may also contain factual claims."
@@ -909,7 +897,7 @@ def describe_function_body(function: ast.FunctionDef) -> str:
 def check_sum_function(function: ast.FunctionDef) -> str:
     """
     Return PASS or FAIL when the body is provably right or wrong,
-    otherwise UNKNOWN. The code is never executed.
+    otherwise MANUAL_REVIEW. The code is never executed.
     """
 
     statements = function.body
@@ -942,7 +930,7 @@ def check_sum_function(function: ast.FunctionDef) -> str:
         or arguments.kwarg
         or arguments.defaults
     ):
-        return "UNKNOWN"
+        return "MANUAL_REVIEW"
 
     body = describe_function_body(function)
 
@@ -952,7 +940,7 @@ def check_sum_function(function: ast.FunctionDef) -> str:
     if WRONG_START_PATTERN.fullmatch(body):
         return "FAIL"
 
-    return "UNKNOWN"
+    return "MANUAL_REVIEW"
 
 
 def evaluate_python_function(response: str, rule: dict) -> dict:
@@ -970,7 +958,7 @@ def evaluate_python_function(response: str, rule: dict) -> dict:
     if code_block_count > 1:
         return build_evaluation_result(
             judgment="FAIL",
-            functional_correctness="UNKNOWN",
+            functional_correctness="MANUAL_REVIEW",
             instruction_following="FAIL",
             format_compliance="FAIL",
             reason="Multiple code blocks were detected.",
@@ -1022,7 +1010,7 @@ def evaluate_python_function(response: str, rule: dict) -> dict:
     ):
         return build_evaluation_result(
             judgment="FAIL",
-            functional_correctness="UNKNOWN",
+            functional_correctness="MANUAL_REVIEW",
             instruction_following="FAIL",
             format_compliance="FAIL",
             reason="Expected exactly one top-level Python function.",
@@ -1052,7 +1040,7 @@ def evaluate_python_function(response: str, rule: dict) -> dict:
     # 5. Compare the body with known correct and incorrect patterns
 
     functional_correctness = (
-        "UNKNOWN" if imports
+        "MANUAL_REVIEW" if imports
         else check_sum_function(function)
     )
 
@@ -1099,10 +1087,10 @@ def evaluate_python_function(response: str, rule: dict) -> dict:
             evidence=evidence,
         )
 
-    if functional_correctness == "UNKNOWN":
+    if functional_correctness == "MANUAL_REVIEW":
         return build_evaluation_result(
             judgment="MANUAL_REVIEW",
-            functional_correctness="UNKNOWN",
+            functional_correctness="MANUAL_REVIEW",
             instruction_following="PASS",
             format_compliance="PASS",
             reason=(

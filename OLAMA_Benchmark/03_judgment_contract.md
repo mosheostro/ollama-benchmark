@@ -123,7 +123,8 @@ In the JSON it is recorded as `evaluation_status = "not_evaluated"` with
 
   `instruction_following`             Same vocabulary.
 
-  `format_compliance`                 Same vocabulary.
+  `format_compliance`                 Same vocabulary, plus
+                                      `MINOR_VIOLATION`.
 
   `evaluator`                         Evaluator name/type.
 
@@ -137,7 +138,11 @@ In the JSON it is recorded as `evaluation_status = "not_evaluated"` with
   `reason`                            Concise explanation.
   -----------------------------------------------------------------------
 
-For `NOT_EVALUATED`, set applicable dimensions to `NOT_EVALUATED`,
+A dimension that the evaluator did not check is `NOT_APPLICABLE`, never
+`PASS`. Lexical evaluators do not check instruction following, and the word
+count evaluator does not check functional correctness.
+
+For `NOT_EVALUATED`, set all dimensions to `NOT_APPLICABLE`,
 `manual_review_required` to false unless review is specifically needed,
 and explain why no quality score was produced.
 
