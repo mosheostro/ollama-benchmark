@@ -178,7 +178,10 @@ rather than treating an irrelevant dimension as PASS.
 
 ### Evaluation behavior
 
--   Do not quality-score an empty answer; use `NOT_EVALUATED`.
+-   Do not quality-score an empty answer or an answer cut off by the
+    length limit, even when it contains text; use `NOT_EVALUATED`.
+-   The number of answered requests is always shown as `X/N` next to the
+    pass rate, so that a silent model cannot look perfect.
 -   Do not use `thinking` as answer content.
 -   Record the exact evaluation basis (for example, lexical rule,
     structural AST check, or manual review).

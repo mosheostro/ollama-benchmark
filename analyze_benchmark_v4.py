@@ -60,7 +60,7 @@ SCOPE AND LIMITATIONS
 
 VERSION
 -------
-Analyzer Version: 4.0
+Analyzer Version: 4.1
 Analysis Schema: 4.0
 Judgment Schema: 4.0
 """
@@ -93,7 +93,7 @@ CONFIG_PATH = DATA_DIR / "benchmark_analysis_config.json"
 # VERSIONS
 # ============================================================
 
-ANALYZER_VERSION = "4.0"
+ANALYZER_VERSION = "4.1"
 ANALYSIS_SCHEMA_VERSION = "4.0"
 JUDGMENT_SCHEMA_VERSION = "4.0"
 
@@ -1349,8 +1349,35 @@ def build_evaluations(
             else None
         )
 
-        # 1. Request completed with a non-empty response.
-        if status == "success":
+        # 1. Request returned nothing that can be judged.
+        no_answer_reason = None
+
+        if status == "empty_response":
+            no_answer_reason = "the answer is empty"
+
+        elif (
+            status == "success"
+            and result.get("completion_status") == "length_limit_reached"
+        ):
+            no_answer_reason = "the answer was cut off by the length limit"
+
+        if no_answer_reason:
+            evaluation = build_evaluation_result(
+                judgment=None,
+                reason=(
+                    f"Quality evaluation skipped because "
+                    f"{no_answer_reason}."
+                ),
+                evidence=[
+                    f"Execution status: {status}",
+                    f"Completion status: "
+                    f"{result.get('completion_status')}",
+                ],
+                evaluation_status="not_evaluated",
+            )
+
+        # 2. Request completed with a non-empty response.
+        elif status == "success":
 
             if rule:
                 evaluation = evaluate_response(
@@ -1363,26 +1390,6 @@ def build_evaluations(
                     reason="No evaluation rule configured.",
                     manual_review_required=True,
                 )
-
-        # 2. Request completed but returned an empty response.
-        elif status == "empty_response":
-
-            evaluation = build_evaluation_result(
-                judgment="FAIL",
-                reason=(
-                    "The model completed the request "
-                    "but returned an empty response."
-                ),
-                functional_correctness="FAIL",
-                instruction_following="NOT_APPLICABLE",
-                format_compliance="NOT_APPLICABLE",
-                evidence=[
-                    {
-                        "type": "execution_status",
-                        "value": "empty_response",
-                    }
-                ],
-            )
 
         # 3. Request was not successfully completed.
         elif status in {"timeout", "error", "pending"}:
@@ -1715,8 +1722,7 @@ def print_judgment_table(
         f"{'MINOR':>8}"
         f"{'FAIL':>7}"
         f"{'MANUAL':>8}"
-        f"{'EVAL':>8}"
-        f"{'NOT EVAL':>10}"
+        f"{'ANSWERED':>18}"
         f"{'PASS %':>9}"
         f"{'AVG SEC':>11}"
         f"{'AVG CHARS':>12}"
@@ -1740,6 +1746,8 @@ def print_judgment_table(
             .get("average_seconds")
         )
 
+        answered = f"{values['evaluated_total']}/{values['total']}"
+
         average_chars = (
             response_length.get(model, {})
             .get("characters", {})
@@ -1752,8 +1760,7 @@ def print_judgment_table(
             f"{values['MINOR_VIOLATION']:>8}"
             f"{values['FAIL']:>7}"
             f"{values['MANUAL_REVIEW']:>8}"
-            f"{values['evaluated_total']:>8}"
-            f"{values['not_evaluated_total']:>10}"
+            f"{answered:>18}"
             f"{format_value(values['pass_rate_percent']):>9}"
             f"{format_value(request_latency, 3):>11}"
             f"{format_value(average_chars):>12}"

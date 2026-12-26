@@ -65,8 +65,11 @@ The following values are allowed for an evaluated answer:
   -----------------------------------------------------------------------
 
 `NOT_EVALUATED` is an evaluation state, not a quality judgment. Use it
-when there is no answer to evaluate, such as an empty response or a
-request that never returned a response.
+when there is no complete answer to evaluate: an empty response, an answer
+cut off by the length limit, or a request that never returned a response.
+
+In the JSON it is recorded as `evaluation_status = "not_evaluated"` with
+`judgment = null`. Evaluated records have `evaluation_status = "evaluated"`.
 
 ## 5. Per-request evaluation record
 
@@ -176,6 +179,9 @@ Define:
 `pass_rate_percent = PASS / evaluated_total × 100`
 
 If `evaluated_total` is zero, pass rate is `null`.
+
+The pass rate is always shown together with `evaluated_total` out of the
+total number of requests.
 
 Also report: - counts by question ID; - counts by judgment; - execution
 failures separately from quality judgments; - number of records
