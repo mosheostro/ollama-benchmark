@@ -29,10 +29,10 @@ Analysis report.
     "run_id": "benchmark_v4_20261225_220000",
     "analysis_file": "analysis_benchmark_v4_20261225_223000.json"
   },
-  "analysis_config": {
+  "config_identity": {
     "file": "benchmark_analysis_config.json",
-    "version": null,
-    "sha256": null
+    "version": "1.1",
+    "hash": "..."
   },
   "generated_at": "2026-12-25T22:30:00",
   "overall_policy": {},

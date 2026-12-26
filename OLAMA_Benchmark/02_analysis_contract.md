@@ -24,6 +24,12 @@ benchmark file, or silently combine multiple runs.
 -   Unsupported schema versions fail with a clear validation error.
 -   Analysis config is loaded separately from
     `benchmark_analysis_config.json`.
+-   `config_versions.json` maps every `config_version` to the hash of its
+    rules. The analyzer refuses to score when the version is not listed or
+    the hash differs. Every rule change needs a new `config_version` and a
+    new line in that file.
+-   The hash is the SHA-256 of the parsed config serialized with sorted
+    keys, so line endings and indentation do not matter.
 
 ## 3. Output file
 
@@ -44,9 +50,12 @@ The report must identify the exact source file and `run_id`.
     "schema_version": "4.0",
     "benchmark_version": "4.0"
   },
-  "analysis_config": {
-    "file": "benchmark_analysis_config.json"
+  "config_identity": {
+    "file": "benchmark_analysis_config.json",
+    "version": "1.1",
+    "hash": "..."
   },
+  "analysis_config": {},
   "generated_at": "2026-12-25T22:30:00",
   "run_context": {},
   "reliability": {},
@@ -166,8 +175,8 @@ response-length population without documenting the rule.
 ## 11. Quality evaluation
 
 Quality rules are loaded from `benchmark_analysis_config.json`. The
-analysis report records the config filename and, preferably, a content
-hash so the exact ruleset can be identified later.
+analysis report records the config filename, version and hash in
+`config_identity`, and a full copy of the rules in `analysis_config`.
 
 For every request, quality evaluation must include: - `question_id` -
 `model` - `category` - `evaluation_type` - `evaluator` -

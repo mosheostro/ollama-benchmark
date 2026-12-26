@@ -26,6 +26,9 @@ INPUTS
 - benchmark_analysis_config.json:
   Contains question-specific evaluation rules and quality requirements.
 
+- config_versions.json:
+  Maps every config_version to the hash of its rules.
+
 OUTPUTS
 -------
 1. Analysis JSON:
@@ -87,6 +90,7 @@ BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "OLAMA_Benchmark"
 RESULTS_DIR = DATA_DIR / "benchmark_results"
 CONFIG_PATH = DATA_DIR / "benchmark_analysis_config.json"
+CONFIG_VERSIONS_PATH = DATA_DIR / "config_versions.json"
 
 
 # ============================================================
@@ -456,7 +460,7 @@ def evaluate_keyword(response: str, rule: dict) -> dict:
             return build_evaluation_result(
                 judgment="MANUAL_REVIEW",
                 functional_correctness="MANUAL_REVIEW",
-                    reason=(
+                reason=(
                     "The expected number is present, but it is not "
                     "the first number in the answer."
                 ),
@@ -1880,6 +1884,11 @@ def build_analysis(
             "benchmark_schema_version": benchmark.get("schema_version"),
         },
 
+        "config_identity": build_config_identity(
+            CONFIG_PATH,
+            analysis_config,
+        ),
+
         "analysis_config": analysis_config,
 
         "generated_at": generated_at,
@@ -1952,14 +1961,56 @@ def build_judgment(
     }
 
 
+def calculate_config_hash(analysis_config: dict) -> str:
+    """
+    Hash the parsed rules, so that line endings
+    and indentation do not matter.
+    """
+
+    canonical = json.dumps(
+        analysis_config,
+        sort_keys=True,
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def check_config_version(
+    analysis_config: dict,
+    known_versions: dict,
+) -> None:
+    """
+    Refuse to score when the rules do not match their config_version.
+    """
+
+    config_version = analysis_config["config_version"]
+    config_hash = calculate_config_hash(analysis_config)
+    known_hash = known_versions.get(config_version)
+
+    if known_hash is None:
+        raise ValueError(
+            f"config_version {config_version} is not registered. "
+            f"Add this line to {CONFIG_VERSIONS_PATH.name}: "
+            f'"{config_version}": "{config_hash}"'
+        )
+
+    if known_hash != config_hash:
+        raise ValueError(
+            f"The evaluation rules changed, but config_version is still "
+            f"{config_version}. Increase config_version in "
+            f"{CONFIG_PATH.name}, run the analyzer again, and add the "
+            f"line it shows to {CONFIG_VERSIONS_PATH.name}."
+        )
+
+
 def build_config_identity(
     config_path: Path,
     analysis_config: dict,
 ) -> dict:
 
-    config_hash = hashlib.sha256(
-        config_path.read_bytes()
-    ).hexdigest()
+    config_hash = calculate_config_hash(analysis_config)
 
     config_version = analysis_config.get("config_version")
 
@@ -2507,6 +2558,8 @@ def load_analysis_inputs() -> tuple[Path, dict, dict]:
         raise ValueError(
             "Analysis configuration 'questions' must be a dictionary."
         )
+
+    check_config_version(config, load_json(CONFIG_VERSIONS_PATH))
 
     return benchmark_path, benchmark, config
 

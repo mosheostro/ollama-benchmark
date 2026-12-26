@@ -1,8 +1,12 @@
 import contextlib
 import io
+import json
 import sys
+import tempfile
 import unittest
+from copy import deepcopy
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -436,6 +440,74 @@ class DimensionsTest(unittest.TestCase):
             ("MANUAL_REVIEW", "PASS"),
             self.dimensions("Q10", "def f(xs):\n    return sum(xs) + 1"),
         )
+
+
+
+class ConfigVersionTest(unittest.TestCase):
+
+    def setUp(self):
+        self.config = analyzer.load_json(analyzer.CONFIG_PATH)
+
+    def test_current_config_is_registered(self):
+        analyzer.check_config_version(
+            self.config,
+            analyzer.load_json(analyzer.CONFIG_VERSIONS_PATH),
+        )
+
+    def test_hash_ignores_line_endings_and_indentation(self):
+        text = json.dumps(self.config, indent=4).replace("\n", "\r\n")
+        self.assertEqual(
+            analyzer.calculate_config_hash(self.config),
+            analyzer.calculate_config_hash(json.loads(text)),
+        )
+
+    def test_changed_rules_need_a_new_version(self):
+        versions = {
+            self.config["config_version"]:
+                analyzer.calculate_config_hash(self.config),
+        }
+        changed = deepcopy(self.config)
+        changed["questions"]["Q02"]["required_all"] = ["lyon"]
+
+        with self.assertRaisesRegex(ValueError, "config_version"):
+            analyzer.check_config_version(changed, versions)
+
+    def test_unregistered_version_shows_the_line_to_add(self):
+        expected = analyzer.calculate_config_hash(self.config)
+
+        with self.assertRaisesRegex(ValueError, expected):
+            analyzer.check_config_version(self.config, {})
+
+    def test_both_reports_carry_the_same_identity(self):
+        identity = analyzer.build_config_identity(
+            analyzer.CONFIG_PATH, self.config
+        )
+        self.assertEqual(
+            analyzer.calculate_config_hash(self.config), identity["hash"]
+        )
+
+        benchmark_path = (
+            analyzer.RESULTS_DIR / "benchmark_v4_20261226_205808.json"
+        )
+        benchmark = analyzer.load_json(benchmark_path)
+        metrics = analyzer.calculate_analysis_metrics(benchmark)
+        evaluations, summary = analyzer.evaluate_quality(benchmark, CONFIG)
+
+        with tempfile.TemporaryDirectory() as folder:
+            with mock.patch.object(analyzer, "RESULTS_DIR", Path(folder)):
+                analysis_path = analyzer.save_analysis_report(
+                    benchmark, benchmark_path, self.config,
+                    metrics, evaluations, summary,
+                )
+                judgment_path = analyzer.save_judgment_report(
+                    benchmark, benchmark_path, analysis_path,
+                    self.config, evaluations, summary,
+                )
+                for path in (analysis_path, judgment_path):
+                    self.assertEqual(
+                        identity,
+                        analyzer.load_json(path)["config_identity"],
+                    )
 
 
 if __name__ == "__main__":
