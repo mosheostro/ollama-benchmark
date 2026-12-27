@@ -1,0 +1,180 @@
+import contextlib
+import io
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from ollama import ChatResponse, Message
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+import OLLAMA_Benchmark_v4 as runner  # noqa: E402
+import analyze_benchmark_v4 as analyzer  # noqa: E402
+
+
+def make_config(**benchmark):
+    return {
+        "ollama": {},
+        "benchmark": {
+            "temperature": 0,
+            "delay_between_requests": 0,
+            "models": ["a:1", "b:1"],
+            **benchmark,
+        },
+        "questions": [
+            {"id": "Q01", "category": "c", "question": "First?"},
+            {"id": "Q02", "category": "c", "question": "Second?"},
+        ],
+    }
+
+
+def make_response(answer="Paris", done_reason="stop", model="a:1"):
+    return ChatResponse(
+        model=model,
+        message=Message(role="assistant", content=answer),
+        done_reason=done_reason,
+        load_duration=5_000_000,
+    )
+
+
+class FakeClient:
+    """Answer from a list; an exception in the list is raised."""
+
+    def __init__(self, *answers):
+        self.answers = list(answers)
+        self.requests = []
+
+    def chat(self, **request):
+        self.requests.append(request)
+        answer = self.answers.pop(0) if self.answers else make_response()
+
+        if isinstance(answer, BaseException):
+            raise answer
+
+        return answer
+
+
+class RunnerTest(unittest.TestCase):
+
+    def run_main(self, client, config=None, stdout=None):
+        """Run main() in a temporary folder and return the saved run."""
+
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            config_file = folder / "config.json"
+            config_file.write_text(
+                json.dumps(config or make_config()), encoding="utf-8"
+            )
+
+            with (
+                mock.patch.object(runner, "CONFIG_FILE", config_file),
+                mock.patch.object(runner, "RESULTS_DIR", folder),
+                mock.patch.object(
+                    runner, "Client", return_value=client
+                ) as self.client_class,
+                mock.patch.object(
+                    runner, "get_ollama_executable", return_value=Path("o")
+                ),
+                mock.patch.object(
+                    runner, "collect_environment",
+                    return_value={"ollama_host": None},
+                ),
+                mock.patch.object(
+                    runner, "collect_hardware", return_value={}
+                ),
+                mock.patch.object(runner, "show_ollama_ps"),
+                contextlib.redirect_stdout(stdout or io.StringIO()),
+            ):
+                runner.main()
+
+            self.saved_files = sorted(
+                path.name for path in folder.glob("benchmark_v4_*")
+            )
+            path = folder / self.saved_files[0]
+
+            with mock.patch.object(analyzer, "RESULTS_DIR", folder):
+                # Every saved run must be readable by the analyzer.
+                analyzer.load_analysis_inputs(path)
+
+            return json.loads(path.read_text(encoding="utf-8"))
+
+    def statuses(self, run):
+        return [result["status"] for result in run["results"]]
+
+
+class RunStatusTest(RunnerTest):
+
+    def test_all_requests_failing_is_a_failed_run(self):
+        run = self.run_main(FakeClient(
+            ConnectionError("down"), TimeoutError("slow"),
+            ConnectionError("down"), ConnectionError("down"),
+        ))
+
+        self.assertEqual(
+            ["error", "timeout", "error", "error"], self.statuses(run)
+        )
+        self.assertEqual("failed", run["run_status"])
+        self.assertEqual("AllRequestsFailed", run["run_error"]["type"])
+        self.assertTrue(run["run_error"]["message"])
+        self.assertFalse(run["interrupted"])
+
+    def test_one_returned_response_is_a_completed_run(self):
+        for response in (make_response(), make_response(answer="")):
+            with self.subTest(answer=response.message.content):
+                run = self.run_main(FakeClient(
+                    ConnectionError("down"), response,
+                    ConnectionError("down"), ConnectionError("down"),
+                ))
+                self.assertEqual("completed", run["run_status"])
+                self.assertIsNone(run["run_error"])
+
+    def test_ctrl_c_keeps_finished_records(self):
+        run = self.run_main(FakeClient(make_response(), KeyboardInterrupt()))
+
+        self.assertEqual("interrupted", run["run_status"])
+        self.assertTrue(run["interrupted"])
+        self.assertEqual(
+            ["success", "pending", "pending", "pending"], self.statuses(run)
+        )
+
+    def test_ctrl_c_after_only_errors_is_interrupted(self):
+        run = self.run_main(
+            FakeClient(ConnectionError("down"), KeyboardInterrupt())
+        )
+        self.assertEqual("interrupted", run["run_status"])
+
+
+class AnswerRecordTest(RunnerTest):
+
+    def test_unprintable_answer_stays_a_success(self):
+        answer = "Retrieval\u2011Augmented \u4e2d"
+        stdout = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+        run = self.run_main(
+            FakeClient(make_response(answer=answer)), stdout=stdout
+        )
+
+        self.assertEqual(["success"] * 4, self.statuses(run))
+        self.assertEqual("completed", run["run_status"])
+        self.assertEqual(answer, run["results"][0]["answer"])
+        self.assertIsNone(run["results"][0]["error"])
+
+    def test_missing_done_reason_is_unknown(self):
+        run = self.run_main(FakeClient(
+            make_response(done_reason=None),
+            make_response(done_reason="load"),
+            ConnectionError("down"),
+        ))
+
+        self.assertEqual(
+            ["unknown", "unknown", "not_returned", "completed"],
+            [result["completion_status"] for result in run["results"]],
+        )
+        self.assertIsNone(run["results"][0]["done_reason"])
+
+
+if __name__ == "__main__":
+    unittest.main()

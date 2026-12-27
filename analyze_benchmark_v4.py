@@ -75,6 +75,7 @@ import json
 import os
 import re
 import ast
+import sys
 import math
 import uuid
 import hashlib
@@ -2937,6 +2938,10 @@ def parse_arguments(arguments: list[str] | None = None):
 def main(arguments: list[str] | None = None) -> None:
 
     options = parse_arguments(arguments)
+
+    # A redirected Windows console cannot encode every character.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
 
     print("=" * 72)
     print("OLLAMA LLM BENCHMARK ANALYZER V4")

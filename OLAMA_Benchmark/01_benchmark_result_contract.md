@@ -115,6 +115,10 @@ completion it becomes `completed`; after Ctrl+C it becomes
 `interrupted`; on an unrecoverable run-level failure it becomes
 `failed`.
 
+A run in which every request ended in `timeout` or `error` is also
+`failed`, with `run_error.type = "AllRequestsFailed"`. One returned
+response, even an empty one, makes the run `completed`.
+
 ## 4. Configuration object
 
 Record the effective values actually used, not merely defaults.
@@ -356,6 +360,9 @@ not collapse these two dimensions.
     timeout/error.
 
 Do not infer a completion reason from answer length alone.
+
+A problem while printing an answer to the console must not change the
+status of its request.
 
 ## 9. Metrics object
 

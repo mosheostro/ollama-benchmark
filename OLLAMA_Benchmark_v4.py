@@ -35,6 +35,7 @@ import platform
 import re
 import socket
 import subprocess
+import sys
 import time
 import uuid
 import math
@@ -708,9 +709,6 @@ def classify_completion(done_reason):
     elif done_reason == "stop":
         completion_status = "completed"
 
-    elif done_reason is None:
-        completion_status = "not_returned"
-
     else:
         completion_status = "unknown"
 
@@ -1104,19 +1102,6 @@ def run_benchmark(
                 else:
                     result["status"] = "empty_response"
 
-                print(
-                    f"\nRequest latency: "
-                    f"{result['request_latency_seconds']} sec"
-                )
-
-                print(
-                    f"Completion status: "
-                    f"{result['completion_status']}"
-                )
-
-                print("\nAnswer:")
-                print(result["answer"] or "(EMPTY RESPONSE)")
-
             except Exception as error:
 
                 error_type = type(error).__name__
@@ -1139,6 +1124,22 @@ def run_benchmark(
                 print(
                     f"\n{result['status'].upper()}: {sanitize_error_message(error)}"
                 )
+
+            # Printing is outside "try": it must not turn an answer into an error.
+            else:
+
+                print(
+                    f"\nRequest latency: "
+                    f"{result['request_latency_seconds']} sec"
+                )
+
+                print(
+                    f"Completion status: "
+                    f"{result['completion_status']}"
+                )
+
+                print("\nAnswer:")
+                print(result["answer"] or "(EMPTY RESPONSE)")
 
             finally:
 
@@ -1205,7 +1206,21 @@ def run_benchmark(
             run["run_status"] = "failed"
 
         if run["run_status"] == "running":
-            run["run_status"] = "completed"
+
+            if all(
+                result["status"] in {"timeout", "error"}
+                for result in results
+            ):
+                run["run_status"] = "failed"
+
+                run["run_error"] = {
+                    "type": "AllRequestsFailed",
+                    "message": "Every request ended in a timeout or error.",
+                    "stage": "requests",
+                }
+
+            else:
+                run["run_status"] = "completed"
 
         run["execution_summary"] = build_execution_summary(
             results,
@@ -1217,6 +1232,8 @@ def run_benchmark(
     print("\n" + "=" * 75)
     print("BENCHMARK FINISHED")
     print("=" * 75)
+
+    print(f"\nRun status: {run['run_status']}")
 
     print("\nExecution summary:")
     print(run["execution_summary"])
@@ -1231,6 +1248,10 @@ def run_benchmark(
 # ============================================================
 
 def main():
+
+    # A redirected Windows console cannot encode every character.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
 
     # --------------------------------------------------------
     # CONFIGURATION

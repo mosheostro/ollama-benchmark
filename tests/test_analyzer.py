@@ -594,6 +594,18 @@ class InputSelectionTest(unittest.TestCase):
         self.assertEqual(1, len(list(self.folder.glob("judgment_*.json"))))
         self.assertEqual(before, self.saved_run.read_bytes())
 
+    def test_unprintable_text_does_not_stop_the_analyzer(self):
+        benchmark = analyzer.load_json(self.saved_run)
+        benchmark["temperature"] = "\u4e2d"
+        path = self.folder / "benchmark_v4_20260104_000000.json"
+        path.write_text(json.dumps(benchmark), encoding="utf-8")
+        stdout = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+
+        with contextlib.redirect_stdout(stdout):
+            analyzer.main([str(path)])
+
+        self.assertEqual(1, len(list(self.folder.glob("judgment_*.json"))))
+
     def test_explicit_running_file_gives_a_warning(self):
         path = self.add_run("20260103_000000", "running", mtime=2000)
         output = printed(analyzer.main, [str(path)])
