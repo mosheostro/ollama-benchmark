@@ -29,8 +29,9 @@ suffix.
 {
   "schema_version": "4.1",
   "benchmark_version": "4.1",
-  "run_id": "benchmark_v4_20261225_220000",
+  "run_id": "970cf4a3-4552-44bd-bfee-2b9e6d334b35",
   "run_status": "running",
+  "run_error": null,
   "started_at": "2026-12-25T22:00:00",
   "finished_at": null,
   "interrupted": false,
@@ -64,6 +65,11 @@ suffix.
                                                                 `completed`,
                                                                 `interrupted`, or
                                                                 `failed`.
+
+  `run_error`           object/null                         Yes Structured error of
+                                                                a `failed` run
+                                                                (section 10), or
+                                                                null.
 
   `started_at`          string                              Yes ISO 8601 start
                                                                 timestamp.
@@ -108,7 +114,7 @@ suffix.
                                                                 information.
 
   `results`             array\[object\]                     Yes One record per
-                                                                attempted request.
+                                                                planned request.
   --------------------------------------------------------------------------------
 
 `run_status` is `running` while the run is in progress. On normal
@@ -140,12 +146,15 @@ Recommended fields:
   `keep_alive`                       string/number           Effective keep-alive
                                                              setting.
 
-  `delay_between_requests_seconds`   number                  Delay applied between
-                                                             requests.
+  `delay_between_requests`           number                  Delay in seconds applied
+                                                             between requests.
 
   `save_after_each_request`          boolean                 Whether each request
                                                              result is persisted
                                                              immediately.
+
+  `retain_thinking`                  boolean                 Whether the thinking text
+                                                             is stored (section 13).
 
   `models`                           array\[string\]         Effective model list.
 
@@ -165,19 +174,25 @@ Recommended fields:
   -------------------------------------------------------------------------
   Field                     Type                    Meaning
   ------------------------- ----------------------- -----------------------
-  `os`                      string/null             Operating system and
-                                                    version.
+  `os`                      string/null             Operating system name.
+
+  `os_version`              string/null             Operating system version.
+
+  `os_release`              string/null             Operating system release.
 
   `python_version`          string/null             Python runtime version.
 
-  `ollama_version`          string/null             Version reported by the
+  `ollama_cli_version`      string/null             Version reported by the
                                                     installed Ollama CLI.
 
-  `ollama_client_version`   string/null             Installed Python SDK
+  `ollama_sdk_version`      string/null             Installed Python SDK
                                                     version.
 
   `hostname`                string/null             Machine hostname, if
                                                     collected.
+
+  `ollama_host`             string/null             Endpoint host, excluding
+                                                    secrets.
   -------------------------------------------------------------------------
 
 If a value cannot be collected, use `null`. An unavailable environment
@@ -197,11 +212,11 @@ Recommended structure:
   "memory": {
     "total_bytes": null
   },
-  "gpu": [
+  "gpus": [
     {
       "name": null,
       "vendor": null,
-      "memory_total_bytes": null
+      "memory_bytes": null
     }
   ],
   "collection_status": "partial",
@@ -214,7 +229,7 @@ Rules:
 -   Hardware collection is best-effort and must not prevent a benchmark
     run.
 -   Numeric measurements use bytes for memory.
--   GPU is an array to support machines with multiple GPUs.
+-   `gpus` is an array to support machines with multiple GPUs.
 -   `collection_status` is `complete`, `partial`, or `unavailable`.
 -   Missing values are `null`, not guessed or inferred.
 -   `collection_notes` records why a field could not be collected.
@@ -226,22 +241,26 @@ Recommended fields:
   ----------------------------------------------------------------------------------------
   Field                    Type                    Meaning
   ------------------------ ----------------------- ---------------------------------------
-  `planned_requests`       integer                 `number_of_models × questions_count ×
+  `planned`                integer                 `number_of_models × questions_count ×
                                                    repetitions`.
 
-  `attempted_requests`     integer                 Number of request records
-                                                   created/attempted.
+  `attempted`              integer                 Requests with a terminal status:
+                                                   success, empty_response, timeout
+                                                   or error.
 
-  `success_count`          integer                 Requests with a non-empty answer.
+  `success`                integer                 Requests with a non-empty answer.
 
-  `empty_response_count`   integer                 Requests returning no answer text.
+  `empty_response`         integer                 Requests returning no answer text.
 
-  `timeout_count`          integer                 Requests classified as timeout.
+  `timeout`                integer                 Requests classified as timeout.
 
-  `error_count`            integer                 Other request errors.
+  `error`                  integer                 Other request errors.
 
-  `pending_count`          integer                 Requests left pending, if any.
+  `pending`                integer                 Requests left pending, if any.
   ----------------------------------------------------------------------------------------
+
+All records are created as `pending` before the first request, so an
+interrupted run shows what was not done.
 
 The summary is recalculated and persisted after each request and at
 finalization. Counts must be derived from `results`, not maintained as
@@ -256,7 +275,7 @@ back.
 
 ``` json
 {
-  "request_id": "qwen3.5_9b_Q01_001",
+  "request_id": "48504083-fb44-4ce7-8d75-6f7993ea05e9",
   "question_id": "Q01",
   "category": "ambiguous_acronym",
   "model": "qwen3.5:9b",
@@ -450,11 +469,11 @@ This never changes the request status.
 {
   "type": "ReadTimeout",
   "message": "Request timed out",
-  "stage": "ollama_chat"
+  "stage": "request"
 }
 ```
 
-`type` and `message` are required when `error` is non-null. `stage` is
+The same structure is used for `run_error`. `type` and `message` are required when `error` is non-null. `stage` is
 recommended. Do not store secrets or full environment dumps in error
 messages.
 

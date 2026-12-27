@@ -533,6 +533,11 @@ class ConfigVersionTest(unittest.TestCase):
                     benchmark, benchmark_path, analysis_path,
                     self.config, evaluations, summary,
                 )
+                self.assertIs(
+                    False,
+                    analyzer.load_json(analysis_path)
+                    ["run_context"]["interrupted"],
+                )
                 for path in (analysis_path, judgment_path):
                     self.assertEqual(
                         identity,
@@ -784,6 +789,79 @@ class RepetitionTest(unittest.TestCase):
         )
         self.assertNotIn(
             "repetition", printed(analyzer.print_findings, evaluations)
+        )
+
+
+class ContractTest(unittest.TestCase):
+
+    def test_nonempty_rate_is_based_on_planned_requests(self):
+        reliability = analyzer.calculate_reliability(
+            [
+                make_record("Paris", number=1),
+                make_record("", number=2, status="pending"),
+            ],
+            ["m"],
+        )["m"]
+        self.assertEqual(50.0, reliability["nonempty_response_rate_percent"])
+
+    def test_missing_done_reason_is_unavailable(self):
+        completion = analyzer.calculate_completion(
+            [
+                make_record("Paris", number=1, done_reason="stop"),
+                make_record("Paris", number=2, done_reason=None),
+                make_record(
+                    "Paris", number=3, done_reason="length",
+                    completion_status="length_limit_reached",
+                ),
+            ],
+            ["m"],
+        )["m"]["all"]
+
+        self.assertEqual(
+            {"stop": 1, "unavailable": 1, "length": 1},
+            completion["done_reason"],
+        )
+        self.assertEqual(33.3, completion["length_limit_percent"])
+        self.assertIsNone(
+            analyzer.calculate_completion([], ["m"])
+            ["m"]["all"]["length_limit_percent"]
+        )
+
+    def test_length_range(self):
+        lengths = analyzer.calculate_response_length(
+            [make_record("a b c", number=1), make_record("", number=2)],
+            ["m"],
+        )["m"]
+        self.assertEqual((0, 5), (
+            lengths["characters"]["min"], lengths["characters"]["max"]
+        ))
+        self.assertEqual((0, 3), (
+            lengths["words"]["min"], lengths["words"]["max"]
+        ))
+
+    def test_summary_counts(self):
+        _, summary = evaluate_records(
+            make_record("Paris", number=1),
+            make_record("Paris is not the capital", number=2),
+            make_record("1024", "Q08", number=3),
+            make_record("", "Q08", number=4, status="timeout"),
+        )
+        summary = summary["m"]
+
+        self.assertEqual(1, summary["execution_failures"])
+        self.assertEqual(1, summary["manual_review_required"])
+        self.assertEqual(
+            {
+                "Q02": {
+                    "PASS": 1, "MINOR_VIOLATION": 0, "FAIL": 0,
+                    "MANUAL_REVIEW": 1, "not_evaluated": 0,
+                },
+                "Q08": {
+                    "PASS": 1, "MINOR_VIOLATION": 0, "FAIL": 0,
+                    "MANUAL_REVIEW": 0, "not_evaluated": 1,
+                },
+            },
+            summary["by_question"],
         )
 
 

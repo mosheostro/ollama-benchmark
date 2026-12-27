@@ -48,13 +48,13 @@ The report must identify the exact source file and `run_id`.
 ``` json
 {
   "analysis_schema_version": "4.0",
-  "analyzer_version": "4.0",
-  "analysis_id": "analysis_benchmark_v4_20261225_223000",
+  "analyzer_version": "4.1",
+  "analysis_id": "5a0f0d0e-3c55-4b43-9a53-0a4c8f5c2f11",
   "source": {
-    "file": "benchmark_v4_20261225_220000.json",
-    "run_id": "benchmark_v4_20261225_220000",
-    "schema_version": "4.0",
-    "benchmark_version": "4.0"
+    "benchmark_file": "benchmark_v4_20261225_220000.json",
+    "run_id": "970cf4a3-4552-44bd-bfee-2b9e6d334b35",
+    "benchmark_version": "4.1",
+    "benchmark_schema_version": "4.1"
   },
   "config_identity": {
     "file": "benchmark_analysis_config.json",
@@ -86,7 +86,8 @@ Copy only relevant identifying context from the source:
 -   `questions_count`
 -   `environment`
 -   `hardware`
--   effective benchmark configuration
+-   `configuration` (effective benchmark configuration)
+-   `execution_summary`
 
 Do not copy the full raw request results into the analysis report.
 
@@ -104,7 +105,7 @@ For each model, report counts for:
 
 Also report: - `attempted` - `planned` - `terminal` -
 `completion_rate_percent` = terminal / planned × 100 -
-`non_empty_response_rate_percent` = success / planned × 100
+`nonempty_response_rate_percent` = success / planned × 100
 
 Define `terminal` as success + empty_response + timeout + error. Pending
 is not terminal.
@@ -113,16 +114,17 @@ If planned is zero, percentages are `null`, not zero.
 
 An empty response is not automatically a model-quality FAIL. It is a
 reliability/completion finding, and quality evaluation for that response
-is `NOT_EVALUATED` with a reason such as `no_answer_to_evaluate`.
+is `NOT_EVALUATED` with a reason in words. In the JSON this state is
+`evaluation_status = "not_evaluated"` with `judgment = null`.
 
 ## 7. Completion analysis
 
 For each model report: - counts grouped by `completion_status`; - counts
-grouped by raw `done_reason`; - number and percentage of
-`length_limit_reached`; - cross-tabulation of request `status` and
+grouped by raw `done_reason`; - `length_limit_count` and
+`length_limit_percent`; - cross-tabulation of request `status` and
 `completion_status`, where useful.
 
-Missing `done_reason` is reported as `null` / unavailable, not silently
+Missing `done_reason` is counted under the key `unavailable`, not silently
 mapped to `stop`.
 
 ## 8. Performance analysis
@@ -197,11 +199,13 @@ analysis report records the config filename, version and hash in
 `config_identity`, and a full copy of the rules in `analysis_config`.
 
 For every request, quality evaluation must include: - `question_id` -
-`model` - `category` - `evaluation_type` - `evaluator` -
-`evaluator_version` - `judgment` - `functional_correctness` -
-`instruction_following` - `format_compliance` - `matched_requirements` -
-`missing_requirements` - `forbidden_findings` - `reason` -
-`manual_review_required`
+`model` - `category` - `repetition` - `evaluation_status` -
+`evaluator_name` - `evaluator_version` - `judgment` -
+`functional_correctness` - `instruction_following` - `format_compliance` -
+`evidence` - `reason` - `manual_review_required`
+
+`evidence` is a list of sentences: matched and missing requirements,
+forbidden findings, and structural checks.
 
 Not every dimension applies to every question. Use `NOT_APPLICABLE`
 rather than treating an irrelevant dimension as PASS.

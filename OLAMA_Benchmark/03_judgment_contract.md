@@ -22,12 +22,12 @@ Analysis report.
 ``` json
 {
   "judgment_schema_version": "4.0",
-  "analyzer_version": "4.0",
-  "judgment_id": "judgment_benchmark_v4_20261225_220000",
+  "analyzer_version": "4.1",
+  "judgment_id": "0b1f8a53-8c0e-4a37-8f6b-6d7a1f0f7c55",
   "source": {
     "benchmark_file": "benchmark_v4_20261225_220000.json",
-    "run_id": "benchmark_v4_20261225_220000",
-    "analysis_file": "analysis_benchmark_v4_20261225_223000.json"
+    "run_id": "970cf4a3-4552-44bd-bfee-2b9e6d334b35",
+    "analysis_file": "analysis_<run_id>_<timestamp>.json"
   },
   "config_identity": {
     "file": "benchmark_analysis_config.json",
@@ -75,25 +75,23 @@ In the JSON it is recorded as `evaluation_status = "not_evaluated"` with
 
 ``` json
 {
-  "request_id": "qwen3.5_9b_Q01_001",
+  "request_id": "48504083-fb44-4ce7-8d75-6f7993ea05e9",
   "question_id": "Q01",
   "category": "ambiguous_acronym",
   "model": "qwen3.5:9b",
+  "repetition": 1,
   "execution_status": "success",
   "completion_status": "completed",
+  "evaluation_status": "evaluated",
   "judgment": "PASS",
   "functional_correctness": "PASS",
-  "instruction_following": "PASS",
+  "instruction_following": "NOT_APPLICABLE",
   "format_compliance": "NOT_APPLICABLE",
-  "evaluator": "keyword",
-  "evaluator_version": "1.0",
-  "evidence": {
-    "matched_requirements": ["retrieval-augmented generation"],
-    "missing_requirements": [],
-    "forbidden_findings": []
-  },
+  "evaluator_name": "keyword",
+  "evaluator_version": "4.1",
+  "evidence": ["Term 'retrieval-augmented generation': affirmed"],
   "manual_review_required": false,
-  "reason": "The required RAG expansion was found."
+  "reason": "All required keyword conditions were satisfied."
 }
 ```
 
@@ -111,12 +109,17 @@ In the JSON it is recorded as `evaluation_status = "not_evaluated"` with
 
   `model`                             Model that produced the response.
 
+  `repetition`                        Number of the repetition, or `null`
+                                      for `4.0` files.
+
   `execution_status`                  Original Benchmark status.
 
   `completion_status`                 Original completion classification.
 
+  `evaluation_status`                 `evaluated` or `not_evaluated`.
+
   `judgment`                          One of the four quality judgments,
-                                      or `NOT_EVALUATED`.
+                                      or `null` when not evaluated.
 
   `functional_correctness`            `PASS`, `FAIL`, `MANUAL_REVIEW`, or
                                       `NOT_APPLICABLE`.
@@ -126,12 +129,13 @@ In the JSON it is recorded as `evaluation_status = "not_evaluated"` with
   `format_compliance`                 Same vocabulary, plus
                                       `MINOR_VIOLATION`.
 
-  `evaluator`                         Evaluator name/type.
+  `evaluator_name`                    Evaluator name/type.
 
-  `evaluator_version`                 Version of evaluator logic.
+  `evaluator_version`                 Version of evaluator logic, equal to
+                                      `analyzer_version`.
 
-  `evidence`                          Matched, missing, and forbidden
-                                      evidence.
+  `evidence`                          List of sentences: matched, missing,
+                                      and forbidden evidence.
 
   `manual_review_required`            Boolean.
 
@@ -172,10 +176,14 @@ For each model, report:
 -   `MINOR_VIOLATION`
 -   `FAIL`
 -   `MANUAL_REVIEW`
--   `NOT_EVALUATED`
 -   `evaluated_total`
--   `total_requests`
+-   `not_evaluated_total`
+-   `total` (all requests)
 -   `pass_rate_percent`
+-   `questions`: `total`, `passed`, `mixed`
+-   `by_question`: the four judgments and `not_evaluated` per question ID
+-   `execution_failures`: requests with status `timeout` or `error`
+-   `manual_review_required`: records that need a manual review
 
 Define:
 
@@ -195,10 +203,6 @@ independent evidence:
 
 The pass rate is always shown together with `evaluated_total` out of the
 total number of requests.
-
-Also report: - counts by question ID; - counts by judgment; - execution
-failures separately from quality judgments; - number of records
-requiring manual review.
 
 Do not count an empty response as a quality FAIL merely because there is
 no text to evaluate. It remains a reliability/completion problem and a

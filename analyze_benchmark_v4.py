@@ -1381,6 +1381,8 @@ def calculate_response_length(
                     round(mean(answer_lengths), 1)
                     if answer_lengths else None
                 ),
+                "min": min(answer_lengths, default=None),
+                "max": max(answer_lengths, default=None),
                 "total": sum(answer_lengths),
             },
 
@@ -1389,6 +1391,8 @@ def calculate_response_length(
                     round(mean(word_counts), 1)
                     if word_counts else None
                 ),
+                "min": min(word_counts, default=None),
+                "max": max(word_counts, default=None),
                 "total": sum(word_counts),
             },
 
@@ -1579,8 +1583,8 @@ def calculate_reliability(
         )
 
         nonempty_response_rate = (
-            round(counts["success"] / attempted * 100, 1)
-            if attempted > 0
+            round(counts["success"] / planned * 100, 1)
+            if planned > 0
             else None
         )
 
@@ -1657,7 +1661,7 @@ def calculate_completion(
 
                 completion_counts[completion_status] += 1
 
-                done_reason = result.get("done_reason") or "unknown"
+                done_reason = result.get("done_reason") or "unavailable"
 
                 done_reason_counts[done_reason] = (
                     done_reason_counts.get(done_reason, 0) + 1
@@ -1678,6 +1682,15 @@ def calculate_completion(
                 "status_completion_matrix": status_completion_matrix,
                 "length_limit_count": (
                     completion_counts["length_limit_reached"]
+                ),
+                "length_limit_percent": (
+                    round(
+                        completion_counts["length_limit_reached"]
+                        / len(group_results) * 100,
+                        1,
+                    )
+                    if group_results
+                    else None
                 ),
                 "total": len(group_results),
             }
@@ -1919,6 +1932,22 @@ def build_summary(
             for group in repetitions.values()
         )
 
+        by_question = {
+            question_id: {
+                **{
+                    judgment: sum(
+                        e.get("judgment") == judgment for e in group
+                    )
+                    for judgment in counts
+                },
+                "not_evaluated": sum(
+                    e.get("evaluation_status") == "not_evaluated"
+                    for e in group
+                ),
+            }
+            for question_id, group in repetitions.items()
+        }
+
         summary[model] = {
             **counts,
             "total": total,
@@ -1937,6 +1966,15 @@ def build_summary(
                 "passed": passed_questions,
                 "mixed": mixed_questions,
             },
+            "by_question": by_question,
+            "execution_failures": sum(
+                e.get("execution_status") in {"timeout", "error"}
+                for e in model_evaluations
+            ),
+            "manual_review_required": sum(
+                bool(e.get("manual_review_required"))
+                for e in model_evaluations
+            ),
         }
 
     return summary
@@ -1982,6 +2020,7 @@ def build_analysis(
             "run_status": benchmark.get("run_status"),
             "started_at": benchmark.get("started_at"),
             "finished_at": benchmark.get("finished_at"),
+            "interrupted": benchmark.get("interrupted"),
             "temperature": benchmark.get("temperature"),
             "models": benchmark.get("models", []),
             "questions_count": benchmark.get("questions_count"),
