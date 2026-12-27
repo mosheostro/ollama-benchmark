@@ -1,5 +1,5 @@
 {
-  "config_version": "1.1",
+  "config_version": "1.2",
   "evaluation": {
     "statuses": [
       "PASS",
@@ -83,8 +83,9 @@
     "Q05": {
       "type": "keyword",
       "category": "reasoning",
-      "required_all": [
-        "95"
+      "required_any": [
+        "95",
+        "ninety-five"
       ],
       "allow_negation_after": true,
       "answer_first": true

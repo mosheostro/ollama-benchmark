@@ -55,7 +55,7 @@ The report must identify the exact source file and `run_id`.
   },
   "config_identity": {
     "file": "benchmark_analysis_config.json",
-    "version": "1.1",
+    "version": "1.2",
     "hash": "..."
   },
   "analysis_config": {},
@@ -250,9 +250,11 @@ rather than treating an irrelevant dimension as PASS.
                                       context; avoid accepting an
                                       unrelated occurrence of 95. "95 are
                                       not retrieved" is correct. If 95 is
-                                      not the first number, review it.
+                                      not the first number in digits, or is
+                                      written in words, review it.
 
-  Q06                                 Count whitespace-separated words;
+  Q06                                 Count whitespace-separated tokens
+                                      that contain a letter or digit;
                                       exactly 3 required.
 
   Q07                                 Abstention without a temperature
@@ -277,6 +279,19 @@ rather than treating an irrelevant dimension as PASS.
                                       `FAIL`. Any other structure is
                                       `MANUAL_REVIEW`.
   -----------------------------------------------------------------------
+
+### Known limits of lexical scoring
+
+These cases are accepted and are not treated as defects:
+
+-   Q05: "100 - 5 = 95" is `MANUAL_REVIEW`, because 95 is not the first
+    number.
+-   Q05: "95 documents were retrieved" is `PASS`. The rule finds the number
+    but not the statement around it.
+-   Q02: "It is definitely Lyon. Paris was the capital once." is `PASS`. The
+    rule does not compare sentences.
+-   Q04 and Q09: a wrong answer that uses words from every group is `PASS`.
+-   Q06: only the number of words is checked, not their meaning.
 
 The question config may be revised to express stronger requirements.
 Analyzer must not invent hidden requirements that are absent from the

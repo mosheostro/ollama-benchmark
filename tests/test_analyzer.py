@@ -238,6 +238,35 @@ class AnswerFirstTest(unittest.TestCase):
         )
         self.assertEqual("PASS", judge("Q05", "**95** documents remain."))
 
+    def test_number_in_words_is_not_failed(self):
+        for answer in (
+            "Ninety-five documents are not retrieved.",
+            "The answer is ninety five.",
+            "Ninety\u2011five, because 100 - 5 = 95.",
+        ):
+            with self.subTest(answer=answer):
+                self.assertEqual("MANUAL_REVIEW", judge("Q05", answer))
+
+        self.assertEqual("PASS", judge("Q05", "95 (ninety-five) documents."))
+        self.assertEqual("FAIL", judge("Q05", "Ninety documents."))
+
+
+class WordCountTest(unittest.TestCase):
+
+    def test_only_tokens_with_a_letter_or_digit_are_words(self):
+        for answer, expected in (
+            ("Learning from data", "PASS"),
+            ("Learning - from data", "PASS"),
+            ("**Learning** \u2014 from data", "PASS"),
+            ("Learning from data .", "PASS"),
+            ("\u041e\u0431\u0443\u0447\u0435\u043d\u0438\u0435 \u043d\u0430 \u0434\u0430\u043d\u043d\u044b\u0445", "PASS"),
+            ("Learning - data", "FAIL"),
+            ("Machines learning from data", "FAIL"),
+            ("- - -", "FAIL"),
+        ):
+            with self.subTest(answer=answer):
+                self.assertEqual(expected, judge("Q06", answer))
+
 
 
 class SubjectPropertyTest(unittest.TestCase):

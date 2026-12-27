@@ -465,7 +465,7 @@ def evaluate_keyword(response: str, rule: dict) -> dict:
                 functional_correctness="MANUAL_REVIEW",
                 reason=(
                     "The expected number is present, but it is not "
-                    "the first number in the answer."
+                    "the first number written in digits."
                 ),
                 evidence=evidence,
                 manual_review_required=True,
@@ -713,7 +713,11 @@ def evaluate_subject_property(response: str, rule: dict) -> dict:
 
 
 def evaluate_exact_word_count(response: str, rule: dict) -> dict:
-    words = response.split()
+    # Separators such as "-" or "\u2014" are not words.
+    words = [
+        token for token in response.split()
+        if any(character.isalnum() for character in token)
+    ]
 
     expected = rule.get("expected_words")
 
@@ -744,7 +748,7 @@ def evaluate_exact_word_count(response: str, rule: dict) -> dict:
     return build_evaluation_result(
         judgment="PASS",
         instruction_following="PASS",
-        reason=f"Exactly {expected} whitespace-separated words.",
+        reason=f"Exactly {expected} words.",
         evidence=evidence,
         expected_words=expected,
         actual_words=actual,

@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans or superpowers:subagent-driven-development to implement this plan commit by commit, after the owner approves it.
 
-**Status:** approved by the owner, with changes A and B (section 4) and the decisions in section 10. Commits 1-11 are done; commits 12-16 (runner) need a separate OK.
+**Status:** approved by the owner, with changes A and B (section 4) and the decisions in section 10. Commits 1-16 are approved. The accepted limits of lexical scoring are listed in C2 section 11.
 **Baseline:** commit `a738e96`. Saved judgments: [`review-fixes-baseline.json`](review-fixes-baseline.json).
 
 **Goal:** make verdicts trustworthy and runs reproducible without losing the ability to read existing 4.0 result files.
@@ -183,6 +183,7 @@ Every commit starts with failing tests, runs the full suite, re-scores the saved
 | 9 | F5, N7: canonical hash and version lock | A, analysis config, `config_versions.json`, C2, C3 | none |
 | 10 | F4: explicit input or `--latest` | A, C2 | none |
 | 11 | F7: warm median and reload count | A, C2 | none |
+| 11b | Requested at the second approval: Q05 "ninety-five" is not a FAIL; Q06 ignores tokens without a letter or digit; config_version 1.2 | A, analysis config, `config_versions.json`, C2 | none |
 | 12 | N1, F9, N5: runner status fixes | R, A, `tests/test_runner.py`, C1 | none |
 | 13 | F2: `num_ctx`, timeout, schema 4.1 | R, A, benchmark config, C1, C2 | none |
 | 14 | F6: placement from `Client.ps()` | R, A, C1 | none |
