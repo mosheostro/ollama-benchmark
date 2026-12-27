@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans or superpowers:subagent-driven-development to implement this plan commit by commit, after the owner approves it.
 
-**Status:** approved by the owner, with changes A and B (section 4) and the decisions in section 10. Commits 1-16 are approved. The accepted limits of lexical scoring are listed in C2 section 11.
+**Status:** approved by the owner, with changes A and B (section 4) and the decisions in section 10. Commits 1-16 are done, followed by an independent review (section 12). The accepted limits of lexical scoring are listed in C2 section 11.
 **Baseline:** commit `a738e96`. Saved judgments: [`review-fixes-baseline.json`](review-fixes-baseline.json).
 
 **Goal:** make verdicts trustworthy and runs reproducible without losing the ability to read existing 4.0 result files.
@@ -195,6 +195,12 @@ Deviations in commits 1-11:
 - Q03 returns FAIL only when both subjects have a property and at least one is reversed. "A tuple is like a list, but immutable" would otherwise be a false FAIL.
 - The C3 rule for dimensions of unevaluated requests now says `NOT_APPLICABLE`, as in the code. This is part of N10.
 
+Deviations in commits 12-16:
+- Commit 12 also moves the printing of the answer out of the request `try`, so no console problem can change a request status. The run status is printed at the end.
+- Commit 14 uses a second client with a 15 s timeout for `ps()`; otherwise a hanging server would be waited for with the 300 s timeout twice. A model name without a tag is looked up as `:latest`.
+- Commit 14 adds a `MIN GPU %` column, commit 15 the columns `Q PASSED` and `Q MIXED`.
+- N8 is only partly solved: the stored placement uses the configured host, but the printed `ollama ps` still comes from the CLI.
+
 Commit order was checked against the saved runs. Stripping reasoning before commit 3 breaks lfm Q01 (10 PASS to FAIL). Adding Q05 `answer_first` before the stripping sends 10 correct lfm Q05 answers to MANUAL_REVIEW, because the first number in the reasoning is 100. Commit 3 without `answer_first` changes nothing.
 
 `tests/golden_judgments.json` is updated only in the commit that changes a verdict, so `git diff` lists every change.
@@ -262,3 +268,22 @@ A verdict change that is not listed in section 5 is reported before it is commit
 - Whether Ollama stops generating promptly after a client timeout.
 - The cause of the extra 2 s on the first request.
 - Q03 and Q10 behaviour on answer styles that do not appear in the saved runs.
+
+## 12. Independent review
+
+One reviewer without knowledge of this plan checked the whole diff. Every finding was reproduced before any change.
+
+Fixed, tests first. No saved verdict changed:
+- `_Paris_` and `1024B` were FAIL. Underscore emphasis is now ignored, and a unit may be attached to a number.
+- Q03 with "unlike", "in contrast to", "over" and similar on both sides was FAIL, and the reversed answer was PASS. A comparison inside a sentence no longer changes its subject.
+- Q07 with an abstention in unknown words plus a typical temperature was FAIL. It is now MANUAL_REVIEW.
+- A short lock on the result file ended the run. Saving is retried for a few seconds, and a failed save after a request no longer stops the run.
+
+Open, minor, waiting for a decision by the owner:
+- M1: the answer is saved after `ps()`, so a hard kill during a hanging `ps()` (up to 15 s) loses that one answer.
+- M2: no test notices swapped `client` and `ps_client`, a removed save after each request, or a print moved back into the request `try`.
+- M3: `attempted` counts an interrupted request in the analyzer but not in the runner.
+- M4: C2 does not mention every FAIL of Q10 (lambda, several statements), that a loop with a wrong start is MANUAL_REVIEW, or that a term both affirmed and negated is MANUAL_REVIEW.
+- M5: Q10 `def sum(x): return sum(x)` is PASS although it never ends.
+- M6: `"configuration": null` stops the analyzer. The runner never writes it.
+- M7: Q04 "provide the model with accurate context" is FAIL, because no word group matches.
