@@ -22,8 +22,11 @@ benchmark file, or silently combine multiple runs.
     by modification time, and skips runs with `run_status = "running"`.
 -   An explicitly named `running` file is analyzed with a warning, because
     a killed run keeps that status.
--   Input must have `schema_version = "4.0"` and
-    `benchmark_version = "4.0"`.
+-   Input must have a `schema_version` and a `benchmark_version` of `4.0`
+    or `4.1`. Fields that `4.0` files do not have are shown as
+    "not recorded" or `N/A`, never guessed.
+-   `4.0` runs used the default context of Ollama, so their numbers are not
+    directly comparable with `4.1` runs.
 -   Unsupported schema versions fail with a clear validation error.
 -   Analysis config is loaded separately from
     `benchmark_analysis_config.json`.

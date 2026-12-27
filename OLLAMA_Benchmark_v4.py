@@ -25,7 +25,7 @@ Architecture:
     separately by analyze_benchmark_v4.py.
 
 Compatibility:
-    Benchmark V4 uses schema version 4.0.
+    Benchmark V4 uses schema version 4.1.
     It does not support legacy V2 or V3 result formats.
 """
 
@@ -65,15 +65,16 @@ RESULTS_DIR = DATA_DIR / "benchmark_results"
 # VERSIONS
 # ============================================================
 
-BENCHMARK_VERSION = "4.0"
-SCHEMA_VERSION = "4.0"
+BENCHMARK_VERSION = "4.1"
+SCHEMA_VERSION = "4.1"
 
 
 # ============================================================
 # CONSTANTS
 # ============================================================
 
-DEFAULT_TIMEOUT = 180
+DEFAULT_TIMEOUT = 300
+DEFAULT_NUM_CTX = 8192
 DEFAULT_KEEP_ALIVE = "10m"
 DEFAULT_SAVE_AFTER_REQUEST = True
 
@@ -215,6 +216,15 @@ def validate_config(config):
         or timeout <= 0
     ):
         raise ValueError("'request_timeout_seconds' must be positive.")
+
+    num_ctx = benchmark.get("num_ctx", DEFAULT_NUM_CTX)
+
+    if (
+        isinstance(num_ctx, bool)
+        or not isinstance(num_ctx, int)
+        or num_ctx <= 0
+    ):
+        raise ValueError("'num_ctx' must be a positive integer.")
 
     delay = benchmark.get("delay_between_requests")
 
@@ -729,6 +739,7 @@ def ask_model(
     model,
     question,
     temperature,
+    num_ctx,
     keep_alive,
     retain_thinking=False,
 ):
@@ -747,6 +758,7 @@ def ask_model(
         ],
         options={
             "temperature": temperature,
+            "num_ctx": num_ctx,
         },
         keep_alive=keep_alive,
     )
@@ -1009,6 +1021,10 @@ def create_run_structure(
                 "request_timeout_seconds",
                 DEFAULT_TIMEOUT,
             ),
+            "num_ctx": benchmark_config.get(
+                "num_ctx",
+                DEFAULT_NUM_CTX,
+            ),
             "keep_alive": benchmark_config.get(
                 "keep_alive",
                 DEFAULT_KEEP_ALIVE,
@@ -1091,6 +1107,7 @@ def run_benchmark(
                     model=model,
                     question=result["question"],
                     temperature=result["temperature"],
+                    num_ctx=run["configuration"]["num_ctx"],
                     keep_alive=keep_alive,
                     retain_thinking=retain_thinking,
                 )
@@ -1356,6 +1373,7 @@ def main():
     print(f"Models: {', '.join(models)}")
     print(f"Questions: {len(questions)}")
     print(f"Temperature: {temperature}")
+    print(f"Context: {run['configuration']['num_ctx']} tokens")
     print(f"Timeout: {timeout} seconds")
     print(f"Keep alive: {keep_alive}")
     print(f"Save after request: {save_after_request}")

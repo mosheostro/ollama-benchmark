@@ -54,7 +54,7 @@ ARCHITECTURE
 
 SCOPE AND LIMITATIONS
 --------------------
-- Supports Benchmark Schema V4 only.
+- Supports Benchmark Schema V4 only (4.0 and 4.1).
 - Analyzes one benchmark run at a time: a file given on the command
   line, or --latest for the newest finished run.
 - Does not communicate with Ollama.
@@ -103,6 +103,8 @@ CONFIG_VERSIONS_PATH = DATA_DIR / "config_versions.json"
 ANALYZER_VERSION = "4.1"
 ANALYSIS_SCHEMA_VERSION = "4.0"
 JUDGMENT_SCHEMA_VERSION = "4.0"
+
+SUPPORTED_BENCHMARK_VERSIONS = {"4.0", "4.1"}
 
 
 # ============================================================
@@ -2481,16 +2483,16 @@ def load_analysis_inputs(path: Path) -> tuple[Path, dict, dict]:
     benchmark_path, benchmark = load_benchmark(path)
 
     # 2. Validate benchmark schema version
-    if benchmark.get("schema_version") != "4.0":
+    if benchmark.get("schema_version") not in SUPPORTED_BENCHMARK_VERSIONS:
         raise ValueError(
             "Unsupported benchmark schema version. "
-            "Expected V4 (4.0)."
+            "Expected V4 (4.0 or 4.1)."
         )
 
-    if benchmark.get("benchmark_version") != "4.0":
+    if benchmark.get("benchmark_version") not in SUPPORTED_BENCHMARK_VERSIONS:
         raise ValueError(
             "Unsupported benchmark version. "
-            "Expected 4.0."
+            "Expected 4.0 or 4.1."
         )
 
     # 3. Validate required benchmark fields
@@ -2954,6 +2956,10 @@ def main(arguments: list[str] | None = None) -> None:
 
     print(f"\nSource:       {benchmark_path.name}")
     print(f"Temperature:  {benchmark['temperature']}")
+    print(
+        f"Context:      "
+        f"{benchmark.get('configuration', {}).get('num_ctx', 'not recorded')}"
+    )
     print(f"Questions:    {benchmark['questions_count']}")
     print(f"Models:       {', '.join(benchmark['models'])}")
 

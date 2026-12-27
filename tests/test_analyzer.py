@@ -555,10 +555,11 @@ class InputSelectionTest(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def add_run(self, stamp, run_status, mtime):
+    def add_run(self, stamp, run_status, mtime, **fields):
         path = self.folder / f"benchmark_v4_{stamp}.json"
         benchmark = analyzer.load_json(self.saved_run)
         benchmark["run_status"] = run_status
+        benchmark.update(fields)
         path.write_text(json.dumps(benchmark), encoding="utf-8")
         os.utime(path, (mtime, mtime))
         return path
@@ -593,6 +594,28 @@ class InputSelectionTest(unittest.TestCase):
         self.assertEqual(1, len(list(self.folder.glob("analysis_*.json"))))
         self.assertEqual(1, len(list(self.folder.glob("judgment_*.json"))))
         self.assertEqual(before, self.saved_run.read_bytes())
+
+    def test_schema_versions(self):
+        output = printed(analyzer.main, [str(self.saved_run)])
+        self.assertRegex(output, r"Context:\s+not recorded")
+
+        path = self.add_run(
+            "20260104_000000", "completed", 1000,
+            schema_version="4.1", benchmark_version="4.1",
+            configuration={"num_ctx": 8192},
+        )
+        output = printed(analyzer.main, [str(path)])
+        self.assertRegex(output, r"Context:\s+8192")
+
+        for field in ("schema_version", "benchmark_version"):
+            for value in ("3.1", "4.2", None):
+                with self.subTest(field=field, value=value):
+                    path = self.add_run(
+                        "20260105_000000", "completed", 1000,
+                        **{field: value},
+                    )
+                    with self.assertRaisesRegex(ValueError, "Unsupported"):
+                        analyzer.load_analysis_inputs(path)
 
     def test_unprintable_text_does_not_stop_the_analyzer(self):
         benchmark = analyzer.load_json(self.saved_run)

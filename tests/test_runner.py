@@ -176,5 +176,42 @@ class AnswerRecordTest(RunnerTest):
         self.assertIsNone(run["results"][0]["done_reason"])
 
 
+class ContextTest(RunnerTest):
+
+    def test_num_ctx_is_sent_and_recorded(self):
+        for settings, expected in (({}, 8192), ({"num_ctx": 4096}, 4096)):
+            with self.subTest(settings=settings):
+                client = FakeClient()
+                run = self.run_main(client, make_config(**settings))
+
+                self.assertEqual(expected, run["configuration"]["num_ctx"])
+                self.assertEqual(
+                    [{"temperature": 0, "num_ctx": expected}] * 4,
+                    [request["options"] for request in client.requests],
+                )
+
+    def test_invalid_num_ctx_is_rejected(self):
+        for value in (0, -1, 8192.0, "8192", True, None):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "num_ctx"):
+                    runner.validate_config(make_config(num_ctx=value))
+
+    def test_new_runs_use_schema_4_1(self):
+        run = self.run_main(FakeClient())
+
+        self.assertEqual("4.1", run["schema_version"])
+        self.assertEqual("4.1", run["benchmark_version"])
+        self.assertEqual(
+            300, run["configuration"]["request_timeout_seconds"]
+        )
+        self.assertEqual(300, self.client_class.call_args.kwargs["timeout"])
+
+    def test_project_config_is_valid(self):
+        benchmark = runner.load_config()["benchmark"]
+
+        self.assertEqual(8192, benchmark["num_ctx"])
+        self.assertEqual(300, benchmark["request_timeout_seconds"])
+
+
 if __name__ == "__main__":
     unittest.main()

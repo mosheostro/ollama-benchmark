@@ -2,7 +2,7 @@
 
 **Status:** Proposed baseline for implementation\
 **Applies to:** `OLLAMA_Benchmark_v4.py` → raw benchmark JSON\
-**Schema version:** `4.0`
+**Schema version:** `4.1`
 
 ## 1. Purpose and ownership
 
@@ -27,8 +27,8 @@ suffix.
 
 ``` json
 {
-  "schema_version": "4.0",
-  "benchmark_version": "4.0",
+  "schema_version": "4.1",
+  "benchmark_version": "4.1",
   "run_id": "benchmark_v4_20261225_220000",
   "run_status": "running",
   "started_at": "2026-12-25T22:00:00",
@@ -55,7 +55,7 @@ suffix.
 
   `benchmark_version`   string                              Yes Benchmark
                                                                 application
-                                                                version; `4.0`.
+                                                                version; `4.1`.
 
   `run_id`              string                              Yes Unique identifier
                                                                 for this run.
@@ -129,6 +129,9 @@ Recommended fields:
   Field                              Type                    Meaning
   ---------------------------------- ----------------------- -----------------------
   `request_timeout_seconds`          number                  Ollama request timeout.
+
+  `num_ctx`                          integer                 Context window in tokens,
+                                                             sent with every request.
 
   `keep_alive`                       string/number           Effective keep-alive
                                                              setting.
@@ -460,7 +463,8 @@ run configuration. Never use thinking text to score answer quality.
 
 ## 14. Contract invariants
 
-1.  `schema_version` must equal `4.0`.
+1.  `schema_version` must equal `4.1`. Files with `4.0` have no `num_ctx`,
+    `placement` or `repetition` and stay readable.
 2.  Every request has a unique `request_id` within `run_id`.
 3.  `status` and `completion_status` are independent.
 4.  Empty answers are represented as `""`, not `null`.
