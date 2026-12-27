@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from ollama import ChatResponse, Message
+from ollama import ChatResponse, Message, ProcessResponse
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -44,8 +44,9 @@ def make_response(answer="Paris", done_reason="stop", model="a:1"):
 class FakeClient:
     """Answer from a list; an exception in the list is raised."""
 
-    def __init__(self, *answers):
+    def __init__(self, *answers, loaded=()):
         self.answers = list(answers)
+        self.loaded = loaded
         self.requests = []
 
     def chat(self, **request):
@@ -56,6 +57,12 @@ class FakeClient:
             raise answer
 
         return answer
+
+    def ps(self):
+        if isinstance(self.loaded, BaseException):
+            raise self.loaded
+
+        return ProcessResponse(models=self.loaded)
 
 
 class RunnerTest(unittest.TestCase):
@@ -204,13 +211,69 @@ class ContextTest(RunnerTest):
         self.assertEqual(
             300, run["configuration"]["request_timeout_seconds"]
         )
-        self.assertEqual(300, self.client_class.call_args.kwargs["timeout"])
+        self.assertEqual(
+            [300, 15],
+            [
+                call.kwargs["timeout"]
+                for call in self.client_class.call_args_list
+            ],
+        )
 
     def test_project_config_is_valid(self):
         benchmark = runner.load_config()["benchmark"]
 
         self.assertEqual(8192, benchmark["num_ctx"])
         self.assertEqual(300, benchmark["request_timeout_seconds"])
+
+
+class PlacementTest(RunnerTest):
+
+    def loaded(self, name, size=8, size_vram=6, context_length=8192):
+        return ProcessResponse.Model(
+            model=name,
+            name=name,
+            size=size,
+            size_vram=size_vram,
+            context_length=context_length,
+        )
+
+    def test_placement_of_the_requested_model_is_recorded(self):
+        run = self.run_main(FakeClient(
+            loaded=[self.loaded("other:1", size=1), self.loaded("a:1")]
+        ))
+        expected = {
+            "size_bytes": 8,
+            "size_vram_bytes": 6,
+            "context_length": 8192,
+        }
+        self.assertEqual(
+            [expected, expected, None, None],
+            [result["placement"] for result in run["results"]],
+        )
+        self.assertEqual(["success"] * 4, self.statuses(run))
+
+    def test_name_without_a_tag_means_latest(self):
+        run = self.run_main(
+            FakeClient(loaded=[self.loaded("a:latest")]),
+            make_config(models=["a"]),
+        )
+        self.assertEqual(8, run["results"][0]["placement"]["size_bytes"])
+
+    def test_ps_error_does_not_change_the_request(self):
+        run = self.run_main(FakeClient(loaded=ConnectionError("down")))
+
+        self.assertEqual(["success"] * 4, self.statuses(run))
+        self.assertEqual("completed", run["run_status"])
+        self.assertIsNone(run["results"][0]["placement"])
+        self.assertIsNone(run["results"][0]["error"])
+
+    def test_ctrl_c_during_ps_keeps_the_answer(self):
+        run = self.run_main(FakeClient(loaded=KeyboardInterrupt()))
+
+        self.assertEqual("interrupted", run["run_status"])
+        self.assertEqual(
+            ["success", "pending", "pending", "pending"], self.statuses(run)
+        )
 
 
 if __name__ == "__main__":

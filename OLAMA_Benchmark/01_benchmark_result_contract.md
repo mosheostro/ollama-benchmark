@@ -265,6 +265,7 @@ Each element of `results` represents one attempted model/question pair.
   "request_finished_at": "2026-12-25T22:00:08",
   "request_latency_seconds": 7.123,
   "metrics": {},
+  "placement": null,
   "model_returned": "qwen3.5:9b",
   "created_at": "2026-12-25T22:00:08Z",
   "error": null
@@ -328,6 +329,9 @@ Each element of `results` represents one attempted model/question pair.
 
   `metrics`                   object                  Ollama performance
                                                       metrics.
+
+  `placement`                 object/null             Memory placement of the
+                                                      model after the request.
 
   `model_returned`            string/null             Model identifier returned
                                                       by Ollama.
@@ -414,6 +418,19 @@ Rules:
     duration.
 -   Do not duplicate `done_reason` inside metrics; it belongs to the
     request record.
+
+### Placement object
+
+Read from the Ollama API (`/api/ps`) right after the request, with the same
+host as the request:
+
+-   `size_bytes`: total memory of the loaded model.
+-   `size_vram_bytes`: the part of it in GPU memory. If it is smaller than
+    `size_bytes`, a part of the model runs on the CPU.
+-   `context_length`: context window that Ollama really allocated.
+
+`placement` is `null` when the API call fails or the model is not listed.
+This never changes the request status.
 
 ## 10. Error object
 

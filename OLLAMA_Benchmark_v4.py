@@ -75,6 +75,7 @@ SCHEMA_VERSION = "4.1"
 
 DEFAULT_TIMEOUT = 300
 DEFAULT_NUM_CTX = 8192
+PS_TIMEOUT = 15
 DEFAULT_KEEP_ALIVE = "10m"
 DEFAULT_SAVE_AFTER_REQUEST = True
 
@@ -619,6 +620,32 @@ def show_ollama_ps(ollama_path):
             f"\nOllama monitoring unavailable: {sanitize_error_message(error)}"
         )
 
+
+def get_placement(ps_client, model):
+    """
+    Return how much of the loaded model is in GPU memory,
+    or None when that is not known.
+    """
+
+    full_name = model if ":" in model else f"{model}:latest"
+
+    try:
+
+        for loaded in ps_client.ps().models:
+
+            if full_name in (loaded.model, loaded.name):
+
+                return {
+                    "size_bytes": loaded.size,
+                    "size_vram_bytes": loaded.size_vram,
+                    "context_length": loaded.context_length,
+                }
+
+    except Exception as error:
+        print(f"\nPlacement unavailable: {sanitize_error_message(error)}")
+
+    return None
+
 # ============================================================
 # METRICS
 # ============================================================
@@ -861,6 +888,8 @@ def create_request_record(
 
         "metrics": {},
 
+        "placement": None,
+
         "model_returned": None,
 
         "created_at": None,
@@ -1063,6 +1092,7 @@ def create_run_structure(
 
 def run_benchmark(
     client,
+    ps_client,
     ollama_path,
     run,
     results_file,
@@ -1163,6 +1193,8 @@ def run_benchmark(
                 result["request_finished_at"] = (
                     datetime.now().astimezone().isoformat()
                 )
+
+            result["placement"] = get_placement(ps_client, model)
 
             run["execution_summary"] = build_execution_summary(
                 results,
@@ -1401,6 +1433,13 @@ def main():
             timeout=timeout,
         )
 
+        # A separate client, so that a hanging server is not
+        # waited for with the long inference timeout again.
+        ps_client = Client(
+            host=ollama_host,
+            timeout=PS_TIMEOUT,
+        )
+
     except Exception as error:
 
         run["run_status"] = "failed"
@@ -1429,6 +1468,7 @@ def main():
 
     run_benchmark(
         client=client,
+        ps_client=ps_client,
         ollama_path=ollama_path,
         run=run,
         results_file=results_file,

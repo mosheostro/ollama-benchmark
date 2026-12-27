@@ -684,5 +684,48 @@ class WarmLatencyTest(unittest.TestCase):
                 )
 
 
+class PlacementTest(unittest.TestCase):
+
+    def test_lowest_gpu_share_is_shown(self):
+        records = [
+            make_record("Paris", number=number, placement=placement)
+            for number, placement in enumerate((
+                {"size_bytes": 8, "size_vram_bytes": 8, "context_length": 8192},
+                {"size_bytes": 8, "size_vram_bytes": 6, "context_length": 4096},
+                {"size_bytes": 0, "size_vram_bytes": 0, "context_length": None},
+                None,
+            ))
+        ]
+        latency = analyzer.calculate_latency(records, ["m"])
+        _, summary = evaluate_records(*records)
+        table = printed(
+            analyzer.print_judgment_table, summary, latency, {}
+        )
+
+        self.assertEqual(
+            {
+                "recorded_count": 3,
+                "min_gpu_percent": 75.0,
+                "context_lengths": [4096, 8192],
+            },
+            latency["m"]["placement"],
+        )
+        self.assertRegex(table, r"RELOADS\s+MIN GPU %")
+        self.assertRegex(table, r" 0\s+75\.0\s")
+
+    def test_old_records_have_no_placement(self):
+        records = [make_record("Paris")]
+        latency = analyzer.calculate_latency(records, ["m"])
+
+        self.assertEqual(
+            {
+                "recorded_count": 0,
+                "min_gpu_percent": None,
+                "context_lengths": [],
+            },
+            latency["m"]["placement"],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1204,6 +1204,40 @@ def calculate_statistics(values: list[float]) -> dict:
 RELOAD_THRESHOLD_NS = 1_000_000_000
 
 
+def summarize_placement(results: list[dict]) -> dict:
+    """
+    Summarize where Ollama kept the model. Files with schema 4.0
+    have no placement.
+    """
+
+    placements = [
+        result["placement"]
+        for result in results
+        if result.get("placement")
+    ]
+
+    gpu_percents = [
+        placement["size_vram_bytes"] / placement["size_bytes"] * 100
+        for placement in placements
+        if placement.get("size_bytes")
+        and placement.get("size_vram_bytes") is not None
+    ]
+
+    return {
+        "recorded_count": len(placements),
+        "min_gpu_percent": (
+            round(min(gpu_percents), 1)
+            if gpu_percents
+            else None
+        ),
+        "context_lengths": sorted({
+            placement["context_length"]
+            for placement in placements
+            if placement.get("context_length")
+        }),
+    }
+
+
 def calculate_latency(
     results: list[dict],
     models: list[str],
@@ -1282,6 +1316,8 @@ def calculate_latency(
             and (get_load_duration(result) or 0) > RELOAD_THRESHOLD_NS
             for result in model_results
         )
+
+        output[model]["placement"] = summarize_placement(model_results)
 
     return output
 
@@ -2130,10 +2166,11 @@ def print_judgment_table(
         f"{'MINOR':>8}"
         f"{'FAIL':>7}"
         f"{'MANUAL':>8}"
-        f"{'ANSWERED':>18}"
+        f"{'ANSWERED':>10}"
         f"{'PASS %':>9}"
         f"{'WARM MED':>11}"
         f"{'RELOADS':>9}"
+        f"{'MIN GPU %':>11}"
         f"{'AVG CHARS':>12}"
     )
 
@@ -2157,6 +2194,12 @@ def print_judgment_table(
 
         reloads = latency.get(model, {}).get("warm_reload_count", 0)
 
+        gpu_percent = (
+            latency.get(model, {})
+            .get("placement", {})
+            .get("min_gpu_percent")
+        )
+
         answered = f"{values['evaluated_total']}/{values['total']}"
 
         average_chars = (
@@ -2171,10 +2214,11 @@ def print_judgment_table(
             f"{values['MINOR_VIOLATION']:>8}"
             f"{values['FAIL']:>7}"
             f"{values['MANUAL_REVIEW']:>8}"
-            f"{answered:>18}"
+            f"{answered:>10}"
             f"{format_value(values['pass_rate_percent']):>9}"
             f"{format_value(warm_median, 3):>11}"
             f"{reloads:>9}"
+            f"{format_value(gpu_percent):>11}"
             f"{format_value(average_chars):>12}"
         )
 
