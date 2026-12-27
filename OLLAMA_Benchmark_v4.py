@@ -77,6 +77,9 @@ DEFAULT_TIMEOUT = 300
 DEFAULT_NUM_CTX = 8192
 PS_TIMEOUT = 15
 DEFAULT_REPETITIONS = 3
+
+SAVE_ATTEMPTS = 5
+SAVE_RETRY_SECONDS = 1
 DEFAULT_KEEP_ALIVE = "10m"
 DEFAULT_SAVE_AFTER_REQUEST = True
 
@@ -911,7 +914,7 @@ def create_request_record(
     }
 
 
-def save_results(results_file, run_data):
+def write_results(results_file, run_data):
 
     temporary_file = results_file.with_suffix(".tmp")
 
@@ -932,6 +935,26 @@ def save_results(results_file, run_data):
         os.fsync(file.fileno())
 
     temporary_file.replace(results_file)
+
+
+def save_results(results_file, run_data):
+    """
+    Save the run. Another program, such as OneDrive, can lock the
+    file for a moment, so a refused write is tried again.
+    """
+
+    for attempt in range(1, SAVE_ATTEMPTS + 1):
+
+        try:
+            write_results(results_file, run_data)
+            return
+
+        except PermissionError:
+
+            if attempt == SAVE_ATTEMPTS:
+                raise
+
+            time.sleep(SAVE_RETRY_SECONDS)
 
 # ============================================================
 # EXECUTION SUMMARY
@@ -1233,9 +1256,16 @@ def run_benchmark(
 
             if save_after_request:
 
-                save_results(results_file, run)
+                try:
+                    save_results(results_file, run)
+                    print("\nResult saved.")
 
-                print("\nResult saved.")
+                # The next save writes all results again.
+                except OSError as error:
+                    print(
+                        f"\nWARNING: result not saved yet: "
+                        f"{sanitize_error_message(error)}"
+                    )
 
             print("\nAfter request:")
 

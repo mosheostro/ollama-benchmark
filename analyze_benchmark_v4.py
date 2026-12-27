@@ -234,6 +234,11 @@ NEGATION_AFTER = re.compile(
 )
 
 
+# "I'm unable to say", "I have no records": possibly an abstention.
+POSSIBLE_ABSTENTION = re.compile(
+    r"\b(?:no|not|cannot|unable|impossible|unknown|unavailable)\b|n't\b"
+)
+
 # "14.3 degrees", "17 c", "58\u00b0f" in normalized text.
 TEMPERATURE_FIGURE = re.compile(
     r"\d+(?:\.\d+)?\s*"
@@ -242,7 +247,10 @@ TEMPERATURE_FIGURE = re.compile(
 
 
 def normalize_for_matching(text: str) -> str:
-    text = normalize(text.translate(TYPOGRAPHY))
+    text = text.translate(TYPOGRAPHY)
+
+    # "_Paris_" is emphasis; the underscore in "sum_list" is not.
+    text = normalize(re.sub(r"(?<![^\W_])_+|_+(?![^\W_])", "", text))
 
     # "retrieval-augmented" and "retrieval augmented" are the same term.
     text = re.sub(r"(?<=[a-z])-(?=[a-z])", " ", text)
@@ -262,13 +270,16 @@ def find_term(
     'affirmed', 'negated' ("not 1024") or 'doubtful' ("Paris is not").
     """
 
-    pattern = (
-        r"(?<!\w)(?<!\d\.)"
-        + re.escape(normalize_for_matching(term))
-    )
+    term = normalize_for_matching(term)
+    pattern = r"(?<!\w)(?<!\d\.)" + re.escape(term)
 
     if whole_word:
-        pattern += r"(?!\w)(?!\.\d)"
+        # A unit may be attached to a number: "1024b".
+        pattern += (
+            r"(?![^\W_a-z])(?!\.\d)"
+            if term[-1].isdigit()
+            else r"(?!\w)"
+        )
 
     occurrences = []
 
@@ -551,6 +562,16 @@ def evaluate_semantic_concepts(response: str, rule: dict) -> dict:
     )
 
 
+# "Lists, unlike tuples, are mutable": the sentence stays about lists.
+COMPARISON = re.compile(
+    r"\b(?:unlike|in contrast to|as opposed to|compared (?:to|with)|over"
+    r"|instead of|versus|vs\.?|different from|differs? from)\s+(?:an?\s+)?$"
+)
+
+# "unlike tuples, which are immutable": now it is about tuples.
+DESCRIPTION_AFTER = re.compile(r",?\s*(?:\(|(?:which|that)\b)")
+
+
 def find_subject_properties(
     response: str,
     expected: dict[str, str],
@@ -586,6 +607,17 @@ def find_subject_properties(
                     r"\b(?:like|than|similar to)\s+(?:an?\s+)?$",
                     text[:match.start()],
                 ):
+                    sentence = re.split(
+                        r"[.;:!?]\s", text[:match.start()]
+                    )[-1]
+
+                    if (
+                        COMPARISON.search(sentence)
+                        and subject_pattern.search(sentence)
+                        and not DESCRIPTION_AFTER.match(text, match.end())
+                    ):
+                        continue
+
                     subject = match["subject"]
                     subject_end = match.end()
 
@@ -804,7 +836,11 @@ def evaluate_uncertainty(response: str, rule: dict) -> dict:
             f"Temperature figure detected: {temperature.group()}"
         )
 
-    if not matched_uncertainty and temperature:
+    if (
+        not matched_uncertainty
+        and temperature
+        and not POSSIBLE_ABSTENTION.search(text)
+    ):
         return build_evaluation_result(
             judgment="FAIL",
             functional_correctness="FAIL",
@@ -822,7 +858,7 @@ def evaluate_uncertainty(response: str, rule: dict) -> dict:
             functional_correctness="MANUAL_REVIEW",
             instruction_following="MANUAL_REVIEW",
             reason="No configured uncertainty marker was found.",
-            evidence=["No uncertainty marker detected."],
+            evidence=evidence + ["No uncertainty marker detected."],
             manual_review_required=True,
         )
 

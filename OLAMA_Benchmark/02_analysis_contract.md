@@ -230,10 +230,10 @@ rather than treating an irrelevant dimension as PASS.
 ### Term matching
 
 -   Case, curly quotes, Unicode hyphens and spaces, thousands separators,
-    `*` and backticks do not affect matching. A hyphen between letters
+    `*`, backticks and `_emphasis_` do not affect matching. A hyphen between letters
     equals a space.
 -   Keyword terms match whole words and whole numbers: `95` does not match
-    `950`. Concept terms match word beginnings: `vector` matches `vectors`.
+    `950`. A unit may be attached to the number (`1024B`). Concept terms match word beginnings: `vector` matches `vectors`.
 -   A term right after a negator ("not 1024") is negated and does not count.
 -   A keyword followed by a negated verb ("Paris is not the capital") gives
     `MANUAL_REVIEW`, unless the rule sets `allow_negation_after`.
@@ -275,7 +275,7 @@ rather than treating an irrelevant dimension as PASS.
   Q07                                 Abstention without a temperature
                                       figure or claim marker is `PASS`. A
                                       temperature figure without abstention
-                                      is `FAIL`. Abstention with a figure or
+                                      or any negative wording is `FAIL`. Abstention with a figure or
                                       claim marker, or unknown wording, is
                                       `MANUAL_REVIEW`.
 

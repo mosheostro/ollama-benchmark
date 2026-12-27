@@ -137,6 +137,26 @@ class KeywordTest(unittest.TestCase):
             "1 KiB = 1024 bytes, not 1000.",
         )
 
+    def test_underscore_emphasis_does_not_matter(self):
+        self.check("PASS", "Q01", "_Retrieval-Augmented Generation_")
+        self.check(
+            "PASS", "Q02",
+            "The capital of France is _Paris_.", "It is __Paris__.",
+        )
+        self.check("PASS", "Q05", "_95_ documents are not retrieved.")
+        self.check("PASS", "Q08", "_1024_ bytes")
+        self.check(
+            "PASS", "Q09",
+            "_Embeddings_ are _numbers_ that _represent_ _meaning_.",
+        )
+        self.check("FAIL", "Q02", "It is Lyon, not _Paris_.")
+        self.check("MANUAL_REVIEW", "Q02", "_Paris_ is not the capital.")
+
+    def test_unit_may_be_attached_to_a_number(self):
+        self.check("PASS", "Q08", "1 KiB = 1024B", "1024bytes", "1,024B")
+        self.check("FAIL", "Q08", "10240B", "1024.5B", "1024\u00b2", "x1024")
+        self.check("FAIL", "Q02", "Parisian")
+
     def test_mixed_evidence_needs_review(self):
         self.check("MANUAL_REVIEW", "Q08", "1024 bytes. No, not 1024.")
 
@@ -292,6 +312,16 @@ class SubjectPropertyTest(unittest.TestCase):
             "Lists are mutable. A tuple is like a list, but immutable.",
             "Unlike lists, which are mutable, tuples are immutable.",
             "Lists are mutable. Tuples are immutable and cannot be made mutable.",
+            "Lists, unlike tuples, are mutable. Tuples, unlike lists, are immutable.",
+            "Lists in Python, unlike tuples, are mutable. Tuples are immutable.",
+            "Lists, in contrast to tuples, are mutable; "
+            "tuples, in contrast to lists, are immutable.",
+            "Use a list over a tuple when you need mutable data, "
+            "and a tuple over a list when you need immutable data.",
+            "Lists differ from tuples in that they are mutable. "
+            "Tuples differ from lists in that they are immutable.",
+            "Lists are mutable, unlike tuples, which are immutable.",
+            "Lists are mutable, unlike tuples (immutable).",
         )
 
     def test_reversed_answers_fail(self):
@@ -299,6 +329,7 @@ class SubjectPropertyTest(unittest.TestCase):
             "FAIL",
             "A list is immutable and a tuple is mutable.",
             "Lists are not mutable, tuples are immutable.",
+            "Lists, unlike tuples, are immutable. Tuples, unlike lists, are mutable.",
             "| | List | Tuple |\n|---|---|---|\n| Mutability | Immutable | Mutable |",
         )
 
@@ -349,6 +380,11 @@ class UncertaintyTest(unittest.TestCase):
             "I do not know. Certainly no record exists.",
             "I do not know. It was possibly rainy.",
             "I don't have access to that data.",
+            "I don't have access to data for 1892. "
+            "Typical January temperatures are 10-17 \u00b0C.",
+            "I have no way of knowing that. January averages about 13 \u00b0C.",
+            "I'm unable to determine this. Highs are around 18 degrees Celsius.",
+            "It is impossible to say. January averages about 13 \u00b0C.",
         )
 
 

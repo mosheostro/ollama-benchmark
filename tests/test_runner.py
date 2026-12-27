@@ -156,6 +156,54 @@ class RunStatusTest(RunnerTest):
         self.assertEqual("interrupted", run["run_status"])
 
 
+class SaveTest(RunnerTest):
+    """A result file can be locked for a moment, for example by OneDrive."""
+
+    def run_with_locks(self, locked):
+        """Run main(); locked(n) tells if the n-th replace is refused."""
+
+        replace = Path.replace
+        self.replaces = 0
+
+        def locked_replace(path, target):
+            self.replaces += 1
+            if locked(self.replaces):
+                raise PermissionError(13, "Access is denied")
+            return replace(path, target)
+
+        self.output = io.StringIO()
+
+        with (
+            mock.patch.object(Path, "replace", locked_replace),
+            mock.patch.object(runner.time, "sleep"),
+        ):
+            return self.run_main(FakeClient(), stdout=self.output)
+
+    def test_short_lock_is_retried(self):
+        run = self.run_with_locks(lambda number: number in (3, 4))
+
+        self.assertEqual("completed", run["run_status"])
+        self.assertEqual(["success"] * 4, self.statuses(run))
+        self.assertNotIn("WARNING", self.output.getvalue())
+
+    def test_long_lock_does_not_stop_the_run(self):
+        # The initial save works; every attempt after request 1 is refused.
+        run = self.run_with_locks(
+            lambda number: 2 <= number <= 1 + runner.SAVE_ATTEMPTS
+        )
+
+        self.assertEqual("completed", run["run_status"])
+        self.assertEqual(["success"] * 4, self.statuses(run))
+        self.assertIn("WARNING", self.output.getvalue())
+
+    def test_lock_at_the_end_is_retried(self):
+        # Saves: 1 initial, 4 requests, then the final one.
+        run = self.run_with_locks(lambda number: number in (6, 7))
+
+        self.assertEqual("completed", run["run_status"])
+        self.assertEqual(8, self.replaces)
+
+
 class AnswerRecordTest(RunnerTest):
 
     def test_unprintable_answer_stays_a_success(self):

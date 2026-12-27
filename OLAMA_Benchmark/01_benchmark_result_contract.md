@@ -483,6 +483,9 @@ messages.
 -   Persist after every request when `save_after_each_request` is true.
 -   Use atomic replacement (`.tmp` then replace) to avoid partially
     written JSON.
+-   A write that is refused because the file is locked is tried again for a
+    few seconds. If saving after a request still fails, the run continues
+    with a warning, and the next save writes all results.
 -   On Ctrl+C, preserve completed records, mark the run `interrupted`,
     set `finished_at`, recalculate summary, and save.
 -   A run-level failure must preserve already collected records and mark
