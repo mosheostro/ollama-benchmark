@@ -144,6 +144,9 @@ The main latency number of a model is the median of `warm_inference`; the
 first request is excluded. `warm_reload_count` is the number of warm
 requests with a load duration above 1 second. They stay in the statistics.
 
+Repeated prompts may use the prompt cache of Ollama, so the prompt
+evaluation speed of repetitions is not a cold measurement.
+
 `placement` summarizes the memory placement of a model: the number of
 records that have it, the lowest share of the model in GPU memory
 (`min_gpu_percent`), and the context lengths that Ollama allocated. For

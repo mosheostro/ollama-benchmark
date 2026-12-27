@@ -598,14 +598,16 @@ class InputSelectionTest(unittest.TestCase):
     def test_schema_versions(self):
         output = printed(analyzer.main, [str(self.saved_run)])
         self.assertRegex(output, r"Context:\s+not recorded")
+        self.assertRegex(output, r"Repetitions:\s+not recorded")
 
         path = self.add_run(
             "20260104_000000", "completed", 1000,
             schema_version="4.1", benchmark_version="4.1",
-            configuration={"num_ctx": 8192},
+            configuration={"num_ctx": 8192, "repetitions": 3},
         )
         output = printed(analyzer.main, [str(path)])
         self.assertRegex(output, r"Context:\s+8192")
+        self.assertRegex(output, r"Repetitions:\s+3")
 
         for field in ("schema_version", "benchmark_version"):
             for value in ("3.1", "4.2", None):
@@ -724,6 +726,64 @@ class PlacementTest(unittest.TestCase):
                 "context_lengths": [],
             },
             latency["m"]["placement"],
+        )
+
+
+class RepetitionTest(unittest.TestCase):
+
+    def test_distinct_questions_are_counted_once(self):
+        answers = {
+            "Q02": ("Paris", "Paris", "Paris"),
+            "Q08": ("1024", "1000", "1024"),
+            "Q05": ("90", "91", "92"),
+            "Q01": ("Retrieval-Augmented Generation", "", ""),
+        }
+        records = [
+            make_record(answer, question_id, f"{question_id}-{repetition}",
+                        repetition=repetition)
+            for question_id, group in answers.items()
+            for repetition, answer in enumerate(group, 1)
+        ]
+        evaluations, summary = evaluate_records(*records)
+
+        self.assertEqual(
+            {"total": 4, "passed": 1, "mixed": 2},
+            summary["m"]["questions"],
+        )
+        self.assertEqual(12, summary["m"]["total"])
+        self.assertEqual(10, summary["m"]["evaluated_total"])
+        self.assertEqual(
+            [1, 2, 3], [e["repetition"] for e in evaluations[:3]]
+        )
+
+        table = printed(analyzer.print_judgment_table, summary, {}, {})
+        self.assertRegex(table, r"Q PASSED\s+Q MIXED")
+        self.assertRegex(table, r" 1/4\s+2\s")
+
+        findings = printed(analyzer.print_findings, evaluations)
+        self.assertIn("Q08 | m | FAIL | repetition 2", findings)
+        self.assertIn("Q01 | m | empty_response | repetition 3", findings)
+
+    def test_pending_repetitions_are_not_a_mixed_result(self):
+        _, summary = evaluate_records(
+            make_record("Paris", number=1, repetition=1),
+            make_record("", number=2, repetition=2, status="pending"),
+        )
+        self.assertEqual(
+            {"total": 1, "passed": 0, "mixed": 0},
+            summary["m"]["questions"],
+        )
+
+    def test_old_records_have_no_repetition(self):
+        evaluations, summary = evaluate_records(make_record("Lyon"))
+
+        self.assertIsNone(evaluations[0]["repetition"])
+        self.assertEqual(
+            {"total": 1, "passed": 0, "mixed": 0},
+            summary["m"]["questions"],
+        )
+        self.assertNotIn(
+            "repetition", printed(analyzer.print_findings, evaluations)
         )
 
 

@@ -76,6 +76,7 @@ SCHEMA_VERSION = "4.1"
 DEFAULT_TIMEOUT = 300
 DEFAULT_NUM_CTX = 8192
 PS_TIMEOUT = 15
+DEFAULT_REPETITIONS = 3
 DEFAULT_KEEP_ALIVE = "10m"
 DEFAULT_SAVE_AFTER_REQUEST = True
 
@@ -226,6 +227,15 @@ def validate_config(config):
         or num_ctx <= 0
     ):
         raise ValueError("'num_ctx' must be a positive integer.")
+
+    repetitions = benchmark.get("repetitions", DEFAULT_REPETITIONS)
+
+    if (
+        isinstance(repetitions, bool)
+        or not isinstance(repetitions, int)
+        or repetitions <= 0
+    ):
+        raise ValueError("'repetitions' must be a positive integer.")
 
     delay = benchmark.get("delay_between_requests")
 
@@ -847,6 +857,7 @@ def create_request_record(
     model,
     question,
     temperature,
+    repetition,
     inference_phase,
 ):
     if inference_phase not in INFERENCE_PHASES:
@@ -863,6 +874,8 @@ def create_request_record(
         "model": model,
 
         "question": question["question"],
+
+        "repetition": repetition,
 
         "temperature": temperature,
 
@@ -967,28 +980,34 @@ def create_all_request_records(
     models,
     questions,
     temperature,
+    repetitions,
 ):
 
     results = []
 
     for model in models:
 
-        for index, question in enumerate(questions):
+        # The whole question list is repeated, so that identical
+        # prompts are not sent back to back.
+        for repetition in range(1, repetitions + 1):
 
-            inference_phase = (
-                "cold_start_candidate"
-                if index == 0
-                else "warm_inference"
-            )
+            for index, question in enumerate(questions):
 
-            result = create_request_record(
-                model=model,
-                question=question,
-                temperature=temperature,
-                inference_phase=inference_phase,
-            )
+                inference_phase = (
+                    "cold_start_candidate"
+                    if repetition == 1 and index == 0
+                    else "warm_inference"
+                )
 
-            results.append(result)
+                result = create_request_record(
+                    model=model,
+                    question=question,
+                    temperature=temperature,
+                    repetition=repetition,
+                    inference_phase=inference_phase,
+                )
+
+                results.append(result)
 
     return results
 
@@ -1009,7 +1028,12 @@ def create_run_structure(
 
     temperature = benchmark_config["temperature"]
 
-    planned_count = len(models) * len(questions)
+    repetitions = benchmark_config.get(
+        "repetitions",
+        DEFAULT_REPETITIONS,
+    )
+
+    planned_count = len(models) * len(questions) * repetitions
 
     retain_thinking = benchmark_config.get(
         "retain_thinking",
@@ -1020,6 +1044,7 @@ def create_run_structure(
         models=models,
         questions=questions,
         temperature=temperature,
+        repetitions=repetitions,
     )
 
     return {
@@ -1054,6 +1079,7 @@ def create_run_structure(
                 "num_ctx",
                 DEFAULT_NUM_CTX,
             ),
+            "repetitions": repetitions,
             "keep_alive": benchmark_config.get(
                 "keep_alive",
                 DEFAULT_KEEP_ALIVE,
@@ -1115,6 +1141,10 @@ def run_benchmark(
             print("\n" + "#" * 75)
             print(f"MODEL: {model}")
             print(f"QUESTION: {result['question_id']}")
+            print(
+                f"REPETITION: {result['repetition']} of "
+                f"{run['configuration']['repetitions']}"
+            )
             print(f"PHASE: {result['inference_phase']}")
             print("#" * 75)
 
@@ -1404,6 +1434,7 @@ def main():
     print(f"\nRun ID: {run['run_id']}")
     print(f"Models: {', '.join(models)}")
     print(f"Questions: {len(questions)}")
+    print(f"Repetitions: {run['configuration']['repetitions']}")
     print(f"Temperature: {temperature}")
     print(f"Context: {run['configuration']['num_ctx']} tokens")
     print(f"Timeout: {timeout} seconds")

@@ -1813,6 +1813,7 @@ def build_evaluations(
             "question_id": question_id,
             "model": model,
             "category": category,
+            "repetition": result.get("repetition"),
 
             "execution_status": status,
             "completion_status": result.get(
@@ -1897,6 +1898,27 @@ def build_summary(
 
         total = len(model_evaluations)
 
+        # Repetitions of a question count as one question here.
+        repetitions = {}
+
+        for evaluation in model_evaluations:
+            repetitions.setdefault(
+                evaluation.get("question_id"), []
+            ).append(evaluation)
+
+        passed_questions = sum(
+            all(e.get("judgment") == "PASS" for e in group)
+            for group in repetitions.values()
+        )
+
+        mixed_questions = sum(
+            len({
+                e.get("judgment") for e in group
+                if e.get("execution_status") != "pending"
+            }) > 1
+            for group in repetitions.values()
+        )
+
         summary[model] = {
             **counts,
             "total": total,
@@ -1910,6 +1932,11 @@ def build_summary(
                 if evaluated_total
                 else None
             ),
+            "questions": {
+                "total": len(repetitions),
+                "passed": passed_questions,
+                "mixed": mixed_questions,
+            },
         }
 
     return summary
@@ -2156,9 +2183,9 @@ def print_judgment_table(
 ) -> None:
 
     print()
-    print("=" * 125)
+    print("=" * 133)
     print("MODEL JUDGMENT SUMMARY")
-    print("=" * 125)
+    print("=" * 133)
 
     print(
         f"{'MODEL':<22}"
@@ -2168,13 +2195,15 @@ def print_judgment_table(
         f"{'MANUAL':>8}"
         f"{'ANSWERED':>10}"
         f"{'PASS %':>9}"
+        f"{'Q PASSED':>10}"
+        f"{'Q MIXED':>9}"
         f"{'WARM MED':>11}"
         f"{'RELOADS':>9}"
         f"{'MIN GPU %':>11}"
         f"{'AVG CHARS':>12}"
     )
 
-    print("-" * 125)
+    print("-" * 133)
 
     def format_value(value, decimals=1):
         return (
@@ -2202,6 +2231,9 @@ def print_judgment_table(
 
         answered = f"{values['evaluated_total']}/{values['total']}"
 
+        questions = values["questions"]
+        passed_questions = f"{questions['passed']}/{questions['total']}"
+
         average_chars = (
             response_length.get(model, {})
             .get("characters", {})
@@ -2216,16 +2248,22 @@ def print_judgment_table(
             f"{values['MANUAL_REVIEW']:>8}"
             f"{answered:>10}"
             f"{format_value(values['pass_rate_percent']):>9}"
+            f"{passed_questions:>10}"
+            f"{questions['mixed']:>9}"
             f"{format_value(warm_median, 3):>11}"
             f"{reloads:>9}"
             f"{format_value(gpu_percent):>11}"
             f"{format_value(average_chars):>12}"
         )
 
-    print("-" * 125)
+    print("-" * 133)
 
 
 def print_findings(evaluations: list[dict]) -> None:
+
+    def repetition_label(evaluation):
+        repetition = evaluation.get("repetition")
+        return f" | repetition {repetition}" if repetition else ""
 
     findings = [
         e for e in evaluations
@@ -2269,6 +2307,7 @@ def print_findings(evaluations: list[dict]) -> None:
                 f"{evaluation.get('question_id', 'N/A')} | "
                 f"{evaluation.get('model', 'N/A')} | "
                 f"{evaluation.get('judgment', 'N/A')}"
+                f"{repetition_label(evaluation)}"
             )
 
             print(
@@ -2305,6 +2344,7 @@ def print_findings(evaluations: list[dict]) -> None:
                 f"{evaluation.get('question_id', 'N/A')} | "
                 f"{evaluation.get('model', 'N/A')} | "
                 f"{evaluation.get('execution_status', 'N/A')}"
+                f"{repetition_label(evaluation)}"
             )
 
             print(
@@ -3000,11 +3040,10 @@ def main(arguments: list[str] | None = None) -> None:
 
     print(f"\nSource:       {benchmark_path.name}")
     print(f"Temperature:  {benchmark['temperature']}")
-    print(
-        f"Context:      "
-        f"{benchmark.get('configuration', {}).get('num_ctx', 'not recorded')}"
-    )
+    configuration = benchmark.get("configuration", {})
+    print(f"Context:      {configuration.get('num_ctx', 'not recorded')}")
     print(f"Questions:    {benchmark['questions_count']}")
+    print(f"Repetitions:  {configuration.get('repetitions', 'not recorded')}")
     print(f"Models:       {', '.join(benchmark['models'])}")
 
     if benchmark["run_status"] == "running":

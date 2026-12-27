@@ -185,6 +185,14 @@ Define:
 
 If `evaluated_total` is zero, pass rate is `null`.
 
+`questions` counts distinct questions, so that repetitions do not look like
+independent evidence:
+
+-   `total`: distinct question IDs.
+-   `passed`: questions with `PASS` in every repetition.
+-   `mixed`: questions whose repetitions have different outcomes. Not
+    evaluated is an outcome; pending repetitions are ignored.
+
 The pass rate is always shown together with `evaluated_total` out of the
 total number of requests.
 

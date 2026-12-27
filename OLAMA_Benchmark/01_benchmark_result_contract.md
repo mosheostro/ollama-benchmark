@@ -84,9 +84,10 @@ suffix.
                                                                 for this run, in
                                                                 execution order.
 
-  `questions_count`     integer                             Yes Number of
+  `questions_count`     integer                             Yes Number of distinct
                                                                 configured
-                                                                questions.
+                                                                questions, without
+                                                                repetitions.
 
   `configuration`       object                              Yes Effective
                                                                 execution
@@ -132,6 +133,9 @@ Recommended fields:
 
   `num_ctx`                          integer                 Context window in tokens,
                                                              sent with every request.
+
+  `repetitions`                      integer                 How often each model gets
+                                                             each question.
 
   `keep_alive`                       string/number           Effective keep-alive
                                                              setting.
@@ -222,7 +226,8 @@ Recommended fields:
   ----------------------------------------------------------------------------------------
   Field                    Type                    Meaning
   ------------------------ ----------------------- ---------------------------------------
-  `planned_requests`       integer                 `number_of_models × questions_count`.
+  `planned_requests`       integer                 `number_of_models × questions_count ×
+                                                   repetitions`.
 
   `attempted_requests`     integer                 Number of request records
                                                    created/attempted.
@@ -244,7 +249,10 @@ an independent conflicting source.
 
 ## 8. Request result object
 
-Each element of `results` represents one attempted model/question pair.
+Each element of `results` represents one repetition of one question for one
+model. For every model the whole question list is sent once per repetition
+(Q01-Q10, then Q01-Q10 again), so identical prompts are not sent back to
+back.
 
 ``` json
 {
@@ -253,6 +261,7 @@ Each element of `results` represents one attempted model/question pair.
   "category": "ambiguous_acronym",
   "model": "qwen3.5:9b",
   "question": "Explain what RAG is in one short paragraph.",
+  "repetition": 1,
   "temperature": 0,
   "inference_phase": "cold_start_candidate",
   "status": "success",
@@ -289,6 +298,9 @@ Each element of `results` represents one attempted model/question pair.
 
   `question`                  string                  Exact prompt sent to the
                                                       model.
+
+  `repetition`                integer                 Number of the repetition,
+                                                      starting at 1.
 
   `temperature`               number                  Effective temperature for
                                                       this request.

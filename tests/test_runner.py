@@ -23,6 +23,7 @@ def make_config(**benchmark):
             "temperature": 0,
             "delay_between_requests": 0,
             "models": ["a:1", "b:1"],
+            "repetitions": 1,
             **benchmark,
         },
         "questions": [
@@ -223,6 +224,7 @@ class ContextTest(RunnerTest):
         benchmark = runner.load_config()["benchmark"]
 
         self.assertEqual(8192, benchmark["num_ctx"])
+        self.assertEqual(3, benchmark["repetitions"])
         self.assertEqual(300, benchmark["request_timeout_seconds"])
 
 
@@ -274,6 +276,47 @@ class PlacementTest(RunnerTest):
         self.assertEqual(
             ["success", "pending", "pending", "pending"], self.statuses(run)
         )
+
+
+class RepetitionTest(RunnerTest):
+
+    def test_order_phases_and_counts(self):
+        config = make_config()
+        del config["benchmark"]["repetitions"]
+        client = FakeClient()
+        run = self.run_main(client, config)
+
+        self.assertEqual(
+            [
+                (model, repetition, question)
+                for model in ("a:1", "b:1")
+                for repetition in (1, 2, 3)
+                for question in ("Q01", "Q02")
+            ],
+            [
+                (r["model"], r["repetition"], r["question_id"])
+                for r in run["results"]
+            ],
+        )
+        self.assertEqual(
+            [0, 6],
+            [
+                index for index, r in enumerate(run["results"])
+                if r["inference_phase"] == "cold_start_candidate"
+            ],
+        )
+        self.assertEqual(12, len({r["request_id"] for r in run["results"]}))
+        self.assertEqual(12, len(client.requests))
+        self.assertEqual(3, run["configuration"]["repetitions"])
+        self.assertEqual(2, run["questions_count"])
+        self.assertEqual(12, run["execution_summary"]["planned"])
+        self.assertEqual(12, run["execution_summary"]["success"])
+
+    def test_invalid_repetitions_are_rejected(self):
+        for value in (0, -1, 1.0, "3", True, None):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "repetitions"):
+                    runner.validate_config(make_config(repetitions=value))
 
 
 if __name__ == "__main__":
