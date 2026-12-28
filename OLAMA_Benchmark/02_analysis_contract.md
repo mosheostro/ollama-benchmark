@@ -171,7 +171,14 @@ evaluation speed of repetitions is not a cold measurement.
 `placement` summarizes the memory placement of a model: the number of
 records that have it, the lowest share of the model in GPU memory
 (`min_gpu_percent`), and the context lengths that Ollama allocated. For
-`4.0` files the share is `null` and is shown as `N/A`.
+`4.0` files the share is `null` and is shown as `N/A`. `PLACED` shows
+`recorded_count` of `request_count`, the requests that are not pending.
+`missing_count` is the number of returned answers whose `placement` is
+`null`; `4.0` files do not have the field, so nothing is missing there.
+
+A warm reload or a missing placement gives a warning that another program may
+have used Ollama and that the latency is unreliable. It is a hint, not a
+proof: a short `keep_alive` or a failed `/api/ps` call has the same effect.
 
 Also report load-duration statistics separately. Label the first request
 as a candidate, not a confirmed cold start.

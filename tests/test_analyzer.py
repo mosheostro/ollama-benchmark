@@ -843,13 +843,15 @@ class PlacementTest(unittest.TestCase):
         self.assertEqual(
             {
                 "recorded_count": 3,
+                "request_count": 4,
+                "missing_count": 1,
                 "min_gpu_percent": 75.0,
                 "context_lengths": [4096, 8192],
             },
             latency["m"]["placement"],
         )
-        self.assertRegex(table, r"RELOADS\s+MIN GPU %")
-        self.assertRegex(table, r" 0\s+75\.0\s")
+        self.assertRegex(table, r"RELOADS\s+MIN GPU %\s+PLACED")
+        self.assertRegex(table, r" 0\s+75\.0\s+3/4\s")
 
     def test_old_records_have_no_placement(self):
         records = [make_record("Paris")]
@@ -858,11 +860,83 @@ class PlacementTest(unittest.TestCase):
         self.assertEqual(
             {
                 "recorded_count": 0,
+                "request_count": 1,
+                "missing_count": 0,
                 "min_gpu_percent": None,
                 "context_lengths": [],
             },
             latency["m"]["placement"],
         )
+
+    def test_only_returned_answers_can_miss_a_placement(self):
+        placement = analyzer.summarize_placement([
+            make_record("Paris", placement=None),
+            make_record("", placement=None),
+            make_record("", status="timeout", placement=None),
+            make_record("", status="error", placement=None),
+            make_record("", status="pending", placement=None),
+        ])
+        self.assertEqual(2, placement["missing_count"])
+        self.assertEqual(4, placement["request_count"])
+
+
+class OtherProgramTest(unittest.TestCase):
+
+    WARNING = "another program may have used Ollama"
+
+    def report(self, *records):
+        latency = analyzer.calculate_latency(records, ["m"])
+        _, summary = evaluate_records(*records)
+        return printed(analyzer.print_judgment_table, summary, latency, {})
+
+    def test_reload_or_missing_placement_gives_a_warning(self):
+        reload = {"metrics": {"load_duration_ns": 30_000_000_000}}
+
+        for fields in (reload, {"placement": None}):
+            with self.subTest(fields=fields):
+                report = self.report(make_record("Paris", **fields))
+                self.assertIn(self.WARNING, report)
+                self.assertIn("latency is unreliable", report)
+
+    def test_normal_and_old_records_give_no_warning(self):
+        placement = {"size_bytes": 8, "size_vram_bytes": 8}
+
+        for fields in (
+            {"placement": placement},
+            {},
+            {
+                "placement": placement,
+                "inference_phase": "cold_start_candidate",
+                "metrics": {"load_duration_ns": 30_000_000_000},
+            },
+        ):
+            with self.subTest(fields=fields):
+                self.assertNotIn(
+                    self.WARNING, self.report(make_record("Paris", **fields))
+                )
+
+    def test_diagnostic_runs(self):
+        for path, expected in (
+            (SLEEP_RUN, []),
+            (SECOND_CLIENT_RUN, ["qwen3.5:9b"]),
+        ):
+            with self.subTest(file=path.name):
+                benchmark = load_diagnostic_run(path)
+                metrics = analyzer.calculate_analysis_metrics(benchmark)
+                _, summary = analyzer.evaluate_quality(benchmark, CONFIG)
+                report = printed(
+                    analyzer.print_judgment_table,
+                    summary, metrics["performance"], {},
+                )
+                self.assertEqual(
+                    expected,
+                    [
+                        model for model in benchmark["models"]
+                        if f"WARNING: {model}: 6 warm request(s) reloaded the "
+                        f"model, 7 answer(s) have no placement" in report
+                    ],
+                )
+                self.assertEqual(len(expected), report.count(self.WARNING))
 
 
 class RepetitionTest(unittest.TestCase):

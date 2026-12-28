@@ -1312,6 +1312,18 @@ def summarize_placement(results: list[dict]) -> dict:
 
     return {
         "recorded_count": len(placements),
+        "request_count": sum(
+            result.get("status") != "pending"
+            for result in results
+        ),
+        # The model was not loaded any more right after its answer.
+        # Files with schema 4.0 do not have the field at all.
+        "missing_count": sum(
+            result.get("status") in {"success", "empty_response"}
+            and "placement" in result
+            and not result["placement"]
+            for result in results
+        ),
         "min_gpu_percent": (
             round(min(gpu_percents), 1)
             if gpu_percents
@@ -2372,9 +2384,9 @@ def print_judgment_table(
 ) -> None:
 
     print()
-    print("=" * 151)
+    print("=" * 160)
     print("MODEL JUDGMENT SUMMARY")
-    print("=" * 151)
+    print("=" * 160)
 
     print(
         f"{'MODEL':<22}"
@@ -2391,10 +2403,11 @@ def print_judgment_table(
         f"{'OVERHEAD':>10}"
         f"{'RELOADS':>9}"
         f"{'MIN GPU %':>11}"
+        f"{'PLACED':>9}"
         f"{'AVG CHARS':>12}"
     )
 
-    print("-" * 151)
+    print("-" * 160)
 
     def format_value(value, decimals=1):
         return (
@@ -2416,10 +2429,11 @@ def print_judgment_table(
 
         reloads = latency.get(model, {}).get("warm_reload_count", 0)
 
-        gpu_percent = (
-            latency.get(model, {})
-            .get("placement", {})
-            .get("min_gpu_percent")
+        placement = latency.get(model, {}).get("placement", {})
+        gpu_percent = placement.get("min_gpu_percent")
+        placed = (
+            f"{placement.get('recorded_count', 0)}/"
+            f"{placement.get('request_count', 0)}"
         )
 
         answered = f"{values['evaluated_total']}/{values['total']}"
@@ -2448,10 +2462,11 @@ def print_judgment_table(
             f"{format_value(get_overhead(model), 3):>10}"
             f"{reloads:>9}"
             f"{format_value(gpu_percent):>11}"
+            f"{placed:>9}"
             f"{format_value(average_chars):>12}"
         )
 
-    print("-" * 151)
+    print("-" * 160)
 
     for model, values in summary.items():
         overhead = get_overhead(model) or 0
@@ -2466,6 +2481,21 @@ def print_judgment_table(
             print(
                 f"WARNING: {model}: the latency contains {overhead:.3f} s "
                 f"(median) outside Ollama, for example slow connections."
+            )
+
+        reloads = latency.get(model, {}).get("warm_reload_count", 0)
+        missing = (
+            latency.get(model, {})
+            .get("placement", {})
+            .get("missing_count", 0)
+        )
+
+        if reloads or missing:
+            print(
+                f"WARNING: {model}: {reloads} warm request(s) reloaded the "
+                f"model, {missing} answer(s) have no placement: "
+                f"another program may have used Ollama, "
+                f"latency is unreliable."
             )
 
 
