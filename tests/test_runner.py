@@ -319,6 +319,21 @@ class ContextTest(RunnerTest):
         self.assertEqual(7000, benchmark["num_predict"])
         self.assertEqual(3, benchmark["repetitions"])
         self.assertEqual(300, benchmark["request_timeout_seconds"])
+        self.assertEqual(6, len(benchmark["models"]))
+
+    def test_every_project_question_has_a_rule(self):
+        questions = runner.load_config()["questions"]
+        rules = analyzer.load_json(analyzer.CONFIG_PATH)["questions"]
+
+        self.assertEqual(
+            [f"Q{n:02}" for n in range(1, 11)]
+            + [f"H{n:02}" for n in range(1, 13)],
+            [question["id"] for question in questions],
+        )
+        self.assertEqual(
+            {question["id"]: question["category"] for question in questions},
+            {name: rule["category"] for name, rule in rules.items()},
+        )
 
 
 class HostTest(unittest.TestCase):

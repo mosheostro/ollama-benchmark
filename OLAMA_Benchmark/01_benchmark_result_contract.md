@@ -280,7 +280,7 @@ an independent conflicting source.
 
 Each element of `results` represents one repetition of one question for one
 model. For every model the whole question list is sent once per repetition
-(Q01-Q10, then Q01-Q10 again), so identical prompts are not sent back to
+(Q01-Q10 and H01-H12, then Q01-Q10 and H01-H12 again), so identical prompts are not sent back to
 back.
 
 ``` json

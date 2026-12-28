@@ -60,7 +60,7 @@ The report must identify the exact source file and `run_id`.
   },
   "config_identity": {
     "file": "benchmark_analysis_config.json",
-    "version": "1.3",
+    "version": "1.4",
     "hash": "..."
   },
   "analysis_config": {},
@@ -348,6 +348,11 @@ rather than treating an irrelevant dimension as PASS.
                                       including a loop with another start
                                       value, imports, and a function that is
                                       named `sum` or redefines `sum`.
+
+  H01-H04, H06-H12                    `exact_answer`. Every question has
+                                      exactly one right answer.
+
+  H05                                 `json_equals`.
   -----------------------------------------------------------------------
 
 ### Known limits of lexical scoring

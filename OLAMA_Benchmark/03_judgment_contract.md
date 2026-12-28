@@ -31,7 +31,7 @@ Analysis report.
   },
   "config_identity": {
     "file": "benchmark_analysis_config.json",
-    "version": "1.3",
+    "version": "1.4",
     "hash": "..."
   },
   "generated_at": "2026-12-25T22:30:00",

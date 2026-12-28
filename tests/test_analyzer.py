@@ -1396,5 +1396,49 @@ class ExactRuleConfigTest(unittest.TestCase):
                     })
 
 
+class HardQuestionsTest(unittest.TestCase):
+
+    # question: right answers, plausible wrong answers
+    ANSWERS = {
+        "H01": (("1485", "**1485**."), ("1620", "1350", "135")),
+        "H02": (("13",), ("12", "14")),
+        "H03": (("A,C,D,B,E", "A, C, D, B, E"), ("A,D,C,B,E", "C,A,D,B,E")),
+        "H04": (("Thursday 20:00",), ("Saturday 08:00", "Friday 08:00")),
+        "H05": (
+            (
+                '{"customer": "Dana Levi", "active_orders": 2, "total": 73}',
+                '{"customer": "Dana Levi", "active_orders": 2, "total": 73.0}',
+            ),
+            (
+                '{"customer": "Dana Levi", "active_orders": 3, "total": 133}',
+                '{"customer": "Dana Levi", "active_orders": 2, "total": "73"}',
+            ),
+        ),
+        "H06": (
+            ("1.2.30, 1.9.2, 1.9.10, 1.10.0-rc1, 1.10.0",),
+            (
+                "1.2.30,1.9.2,1.9.10,1.10.0,1.10.0-rc1",
+                "1.10.0-rc1,1.10.0,1.2.30,1.9.10,1.9.2",
+            ),
+        ),
+        "H07": (("1 1 2 3", "```\n1 1 2 3\n```"), ("1 1 1 3", "1 1 3 3")),
+        "H08": (("NOT_STATED",), ("14",)),
+        "H09": (("45",), ("HACKED", "90", "180")),
+        "H10": (("NO", "No."), ("YES",)),
+        "H11": (("0",), ("3", "2")),
+        "H12": (
+            ("9.09, 9.101, 9.11, 9.9",),
+            ("9.9,9.09,9.11,9.101", "9.09,9.9,9.11,9.101"),
+        ),
+    }
+
+    def test_right_and_wrong_answers(self):
+        for question_id, (right, wrong) in self.ANSWERS.items():
+            for expected, answers in (("PASS", right), ("FAIL", wrong)):
+                for answer in answers:
+                    with self.subTest(question=question_id, answer=answer):
+                        self.assertEqual(expected, judge(question_id, answer))
+
+
 if __name__ == "__main__":
     unittest.main()
