@@ -155,9 +155,11 @@ numeric values:
 Report statistics separately for: - all valid requests; -
 `cold_start_candidate`; - `warm_inference`.
 
-The main latency number of a model is the median of `warm_inference`; the
-first request is excluded. `warm_reload_count` is the number of warm
-requests with a load duration above 1 second. They stay in the statistics.
+The main latency number of a model (`WARM MED`) is the median of
+`warm_without_reload`: the warm requests without a reload. The first request
+is excluded too. `WARM N` is the number of requests it uses; without any, the
+median is `N/A`. `warm_reload_count` is the number of warm requests with a
+load duration above 1 second. They stay in the `warm_inference` statistics.
 
 `client_overhead` is the request latency minus Ollama's own total duration,
 for all requests that have both. A median above 0.5 seconds gives a warning,

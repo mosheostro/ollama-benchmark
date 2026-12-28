@@ -1398,11 +1398,24 @@ def calculate_latency(
                 )
 
         # A model can be reloaded in the middle of a run.
+        def was_reloaded(result):
+            return (get_load_duration(result) or 0) > RELOAD_THRESHOLD_NS
+
+        warm_results = [
+            result for result in model_results
+            if result.get("inference_phase") == "warm_inference"
+        ]
+
         output[model]["warm_reload_count"] = sum(
-            result.get("inference_phase") == "warm_inference"
-            and (get_load_duration(result) or 0) > RELOAD_THRESHOLD_NS
-            for result in model_results
+            was_reloaded(result) for result in warm_results
         )
+
+        output[model]["warm_without_reload"] = calculate_statistics([
+            get_request_latency(result)
+            for result in warm_results
+            if get_request_latency(result) is not None
+            and not was_reloaded(result)
+        ])
 
         output[model]["placement"] = summarize_placement(model_results)
 
@@ -2359,9 +2372,9 @@ def print_judgment_table(
 ) -> None:
 
     print()
-    print("=" * 143)
+    print("=" * 151)
     print("MODEL JUDGMENT SUMMARY")
-    print("=" * 143)
+    print("=" * 151)
 
     print(
         f"{'MODEL':<22}"
@@ -2374,13 +2387,14 @@ def print_judgment_table(
         f"{'Q PASSED':>10}"
         f"{'Q MIXED':>9}"
         f"{'WARM MED':>11}"
+        f"{'WARM N':>8}"
         f"{'OVERHEAD':>10}"
         f"{'RELOADS':>9}"
         f"{'MIN GPU %':>11}"
         f"{'AVG CHARS':>12}"
     )
 
-    print("-" * 143)
+    print("-" * 151)
 
     def format_value(value, decimals=1):
         return (
@@ -2398,12 +2412,7 @@ def print_judgment_table(
 
     for model, values in summary.items():
 
-        warm_median = (
-            latency.get(model, {})
-            .get("request_latency", {})
-            .get("warm_inference", {})
-            .get("median_seconds")
-        )
+        warm = latency.get(model, {}).get("warm_without_reload", {})
 
         reloads = latency.get(model, {}).get("warm_reload_count", 0)
 
@@ -2434,14 +2443,15 @@ def print_judgment_table(
             f"{format_value(values['pass_rate_percent']):>9}"
             f"{passed_questions:>10}"
             f"{questions['mixed']:>9}"
-            f"{format_value(warm_median, 3):>11}"
+            f"{format_value(warm.get('median_seconds'), 3):>11}"
+            f"{warm.get('count', 0):>8}"
             f"{format_value(get_overhead(model), 3):>10}"
             f"{reloads:>9}"
             f"{format_value(gpu_percent):>11}"
             f"{format_value(average_chars):>12}"
         )
 
-    print("-" * 143)
+    print("-" * 151)
 
     for model, values in summary.items():
         overhead = get_overhead(model) or 0

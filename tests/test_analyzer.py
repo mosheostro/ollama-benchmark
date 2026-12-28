@@ -762,8 +762,47 @@ class WarmLatencyTest(unittest.TestCase):
         )
 
         self.assertEqual(1, latency["m"]["warm_reload_count"])
-        self.assertRegex(table, r"WARM MED\s+OVERHEAD\s+RELOADS")
-        self.assertRegex(table, r" 2\.000\s+N/A\s+1\s")
+        self.assertRegex(table, r"WARM MED\s+WARM N\s+OVERHEAD\s+RELOADS")
+        self.assertRegex(table, r" 1\.500\s+2\s+N/A\s+1\s")
+
+        # The detailed statistics still contain the reload.
+        self.assertEqual(
+            3, latency["m"]["request_latency"]["warm_inference"]["count"]
+        )
+
+    def test_only_reloads_give_no_warm_median(self):
+        record = make_record(
+            "Paris",
+            request_latency_seconds=30.0,
+            metrics={"load_duration_ns": 1_000_000_001},
+        )
+        latency = analyzer.calculate_latency([record], ["m"])
+        _, summary = evaluate_records(record)
+        table = printed(analyzer.print_judgment_table, summary, latency, {})
+
+        self.assertRegex(table, r" N/A\s+0\s+N/A\s+1\s")
+
+    def test_load_of_one_second_is_not_a_reload(self):
+        record = make_record(
+            "Paris",
+            request_latency_seconds=3.0,
+            metrics={"load_duration_ns": 1_000_000_000},
+        )
+        latency = analyzer.calculate_latency([record], ["m"])
+
+        self.assertEqual(0, latency["m"]["warm_reload_count"])
+        self.assertEqual(1, latency["m"]["warm_without_reload"]["count"])
+
+    def test_second_client_run(self):
+        latency = analyzer.calculate_latency(
+            analyzer.load_json(SECOND_CLIENT_RUN)["results"], ["qwen3.5:9b"]
+        )["qwen3.5:9b"]
+
+        self.assertEqual(6, latency["warm_reload_count"])
+        self.assertEqual(3, latency["warm_without_reload"]["count"])
+        self.assertEqual(
+            15.923, latency["warm_without_reload"]["median_seconds"]
+        )
 
     def test_saved_mimo_reload_is_counted(self):
         for name, expected in (
@@ -987,7 +1026,7 @@ class ClientOverheadTest(unittest.TestCase):
         self.assertEqual(2.0, overhead["median_seconds"])
 
         report = self.report(latency)
-        self.assertRegex(report, r"WARM MED\s+OVERHEAD")
+        self.assertRegex(report, r"WARM MED\s+WARM N\s+OVERHEAD")
         self.assertRegex(report, r"WARNING: m: .*2\.000 s")
 
     def test_normal_overhead_gives_no_warning(self):
