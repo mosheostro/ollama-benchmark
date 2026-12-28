@@ -485,6 +485,14 @@ The answer is saved before the placement is read; the next save adds it.
 `placement` is `null` when the API call fails or the model is not listed.
 This never changes the request status.
 
+The runner uses the same call to warn on the console, without stopping and
+without a field in the file:
+
+-   at the start, if a model outside the config is loaded;
+-   after a request, if a different model is loaded. This can also be an
+    earlier model of the same run that still fits in memory;
+-   after a returned answer, if the requested model is no longer loaded.
+
 ## 10. Error object
 
 ``` json

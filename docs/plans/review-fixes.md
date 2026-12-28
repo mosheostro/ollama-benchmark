@@ -262,11 +262,9 @@ A verdict change that is not listed in section 5 is reported before it is commit
 
 ## 11. Not verified
 
-- Whether qwen3.5:9b finishes Q06 within 7000 tokens. In the first real run it was still generating after about 3,900 and 4,300 tokens when the computer went to standby.
 - Whether nemotron-3.5-bolt:e4b and deepseek-r1:8b fit in GPU memory at 8192. gemma4:e4b-it-qat and qwen3.5:9b do.
 - Whether the sleep prevention keeps this computer out of Modern Standby during a real run. Windows accepts the flags, but the documentation of `SetThreadExecutionState` does not mention Modern Standby. On battery, Windows may still go to standby.
-- That the client overhead is near zero in a real run. Only connections to `/api/version` were timed.
-- Whether Ollama honours `num_predict` and reports `done_reason` "length" for these models. Only the fake client was used.
+- The warnings about other loaded models against a live server. Only the fake client was used.
 - Q03 and Q10 behaviour on answer styles that do not appear in the saved runs.
 
 ## 12. Independent review
@@ -290,7 +288,7 @@ Minor findings. M1, M2 and M4-M7 were fixed later (section 13); M3 stays as a kn
 
 ## 13. First real run (2026-12-28)
 
-File: `benchmark_v4_20261228_115905.json`, two models, two repetitions. `num_ctx`, placement and repetitions worked. Two problems appeared that a fake client cannot show.
+File: `benchmark_v4_20261228_115905.json` (now in `OLAMA_Benchmark/diagnostic_runs/`), two models, two repetitions. `num_ctx`, placement and repetitions worked. Two problems appeared that a fake client cannot show.
 
 **qwen3.5:9b Q06 "timed out" after 3942 s and 11600 s: the computer slept.**
 - The System log shows Modern Standby with the reason "Idle Timeout" from 12:06:24 to 13:10:30 and from 13:16:10 to 16:28:11. The computer was on AC power; display and sleep timeouts are both 5 minutes.
@@ -314,3 +312,18 @@ Notes:
 - A suspended request keeps its status but is left out of the latency and token statistics, `execution_failures` and the response rate. A suspension of less than 60 s beyond the timeout is not detected.
 - B6 also sends a correct loop to MANUAL_REVIEW when its accumulator variable is called `sum`.
 - `num_predict` includes thinking. 7000 tokens at 40 tokens/s take about 175 s, within the 300 s timeout.
+
+## 14. Second real run (2026-12-28)
+
+File: `OLAMA_Benchmark/diagnostic_runs/benchmark_v4_20261228_182507.json`, two models, one repetition. It confirms section 13: overhead 0.002 s, no suspension, and `num_predict` works (qwen3.5:9b Q06 stopped at 7000 tokens with "length", so it does not finish within the limit).
+
+During the run another program used `rt-nemotron-3.5-bolt-e4b` with a 16384 context. Ollama's `server.log` shows that both models did not fit and evicted each other. Six of the nine warm qwen requests contain 30-43 s of load time.
+
+| Item | Change | Verdict changes |
+|---|---|---|
+| 1 | `WARM MED` leaves out reloads, `WARM N` shows how many requests it uses. For this run: 15.9 s from 3 requests instead of 44.9 s | none |
+| 2 | Warning after a reload or a missing placement; `PLACED` next to `MIN GPU %` | none |
+| 3 | The runner warns about other loaded models and about an evicted model | none |
+| 4 | Both real runs are kept in `diagnostic_runs/` and used by the tests | none |
+
+Known limit: a second program can slow down requests without causing a reload. The remaining warm requests are not guaranteed to be clean, so a run with the warning should be repeated.

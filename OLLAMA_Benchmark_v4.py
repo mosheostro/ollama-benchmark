@@ -702,30 +702,51 @@ def show_ollama_ps(ollama_path):
         )
 
 
-def get_placement(ps_client, model):
+def get_full_name(model):
+    return model if ":" in model else f"{model}:latest"
+
+
+def get_loaded_models(ps_client):
+    """Return the models that Ollama has loaded, or None when unknown."""
+
+    try:
+        return list(ps_client.ps().models)
+
+    except Exception as error:
+        print(f"\nLoaded models unavailable: {sanitize_error_message(error)}")
+
+    return None
+
+
+def get_placement(loaded_models, model):
     """
     Return how much of the loaded model is in GPU memory,
     or None when that is not known.
     """
 
-    full_name = model if ":" in model else f"{model}:latest"
+    for loaded in loaded_models or []:
 
-    try:
+        if get_full_name(model) in (loaded.model, loaded.name):
 
-        for loaded in ps_client.ps().models:
-
-            if full_name in (loaded.model, loaded.name):
-
-                return {
-                    "size_bytes": loaded.size,
-                    "size_vram_bytes": loaded.size_vram,
-                    "context_length": loaded.context_length,
-                }
-
-    except Exception as error:
-        print(f"\nPlacement unavailable: {sanitize_error_message(error)}")
+            return {
+                "size_bytes": loaded.size,
+                "size_vram_bytes": loaded.size_vram,
+                "context_length": loaded.context_length,
+            }
 
     return None
+
+
+def get_other_models(loaded_models, expected_models):
+    """Return the names of the loaded models that are not expected."""
+
+    expected = {get_full_name(model) for model in expected_models}
+
+    return [
+        str(loaded.model or loaded.name)
+        for loaded in loaded_models or []
+        if expected.isdisjoint((loaded.model, loaded.name))
+    ]
 
 # ============================================================
 # METRICS
@@ -1235,6 +1256,18 @@ def run_benchmark(
 
     try:
 
+        other_models = get_other_models(
+            get_loaded_models(ps_client),
+            run["configuration"]["models"],
+        )
+
+        if other_models:
+            print(
+                f"\nWARNING: loaded but not in the config: "
+                f"{', '.join(other_models)}. Another program may be using "
+                f"Ollama, latency can be unreliable."
+            )
+
         for index, result in enumerate(results):
 
             model = result["model"]
@@ -1365,7 +1398,27 @@ def run_benchmark(
 
             # After saving: a hanging server must not delay the answer.
             # The next save, at the latest the final one, adds the placement.
-            result["placement"] = get_placement(ps_client, model)
+            loaded_models = get_loaded_models(ps_client)
+            result["placement"] = get_placement(loaded_models, model)
+
+            other_models = get_other_models(loaded_models, [model])
+
+            if other_models:
+                print(
+                    f"\nWARNING: other models are loaded: "
+                    f"{', '.join(other_models)}. They can slow down or "
+                    f"evict {model}."
+                )
+
+            if (
+                loaded_models is not None
+                and result["placement"] is None
+                and result["status"] in {"success", "empty_response"}
+            ):
+                print(
+                    f"\nWARNING: {model} is no longer loaded after its "
+                    f"request. Another program may be using Ollama."
+                )
 
             print("\nAfter request:")
 

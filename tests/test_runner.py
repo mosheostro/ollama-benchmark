@@ -193,7 +193,7 @@ class SaveTest(RunnerTest):
 
         self.assertEqual("completed", run["run_status"])
         self.assertEqual(["success"] * 4, self.statuses(run))
-        self.assertNotIn("WARNING", self.output.getvalue())
+        self.assertNotIn("WARNING: result not saved", self.output.getvalue())
 
     def test_long_lock_does_not_stop_the_run(self):
         # The initial save works; every attempt after request 1 is refused.
@@ -203,7 +203,7 @@ class SaveTest(RunnerTest):
 
         self.assertEqual("completed", run["run_status"])
         self.assertEqual(["success"] * 4, self.statuses(run))
-        self.assertIn("WARNING", self.output.getvalue())
+        self.assertIn("WARNING: result not saved", self.output.getvalue())
 
     def test_lock_at_the_end_is_retried(self):
         # Saves: 1 initial, 4 requests, then the final one.
@@ -255,7 +255,8 @@ class AnswerRecordTest(RunnerTest):
         client.ps = observed_ps
         self.run_main(client)
 
-        self.assertEqual([1, 2, 3, 4], saved)
+        # The first call is the check at the start of the run.
+        self.assertEqual([0, 1, 2, 3, 4], saved)
 
     def test_missing_done_reason_is_unknown(self):
         run = self.run_main(FakeClient(
@@ -490,12 +491,82 @@ class PlacementTest(RunnerTest):
         self.assertIsNone(run["results"][0]["error"])
 
     def test_ctrl_c_during_ps_keeps_the_answer(self):
-        run = self.run_main(FakeClient(loaded=KeyboardInterrupt()))
+        client = FakeClient()
+        client.ps = mock.Mock(
+            side_effect=[ProcessResponse(models=[]), KeyboardInterrupt()]
+        )
+        run = self.run_main(client)
 
         self.assertEqual("interrupted", run["run_status"])
         self.assertEqual(
             ["success", "pending", "pending", "pending"], self.statuses(run)
         )
+
+
+class OtherModelsTest(RunnerTest):
+
+    def run_with_loaded(self, *loaded, answers=(), config=None):
+        """Each item is what ps() returns: names, or an exception."""
+
+        client = FakeClient(*answers)
+        client.ps = mock.Mock(side_effect=[
+            names if isinstance(names, BaseException)
+            else ProcessResponse(models=[
+                ProcessResponse.Model(model=name, name=name, size=8)
+                for name in names
+            ])
+            for names in loaded
+        ])
+        output = io.StringIO()
+        run = self.run_main(client, config, stdout=output)
+        self.assertEqual("completed", run["run_status"])
+
+        return [
+            line for line in output.getvalue().splitlines()
+            if line.startswith("WARNING")
+        ]
+
+    def test_expected_models_give_no_warning(self):
+        self.assertEqual([], self.run_with_loaded(
+            ["b:1"], ["a:1"], ["a:1"], ["b:1"], ["b:1"]
+        ))
+
+    def test_name_without_a_tag_means_latest(self):
+        self.assertEqual([], self.run_with_loaded(
+            *[["a:latest"]] * 3, config=make_config(models=["a"])
+        ))
+
+    def test_foreign_model_at_the_start(self):
+        warning, = self.run_with_loaded(
+            ["a:1", "x:1"], ["a:1"], ["a:1"], ["b:1"], ["b:1"]
+        )
+        self.assertIn("x:1", warning)
+        self.assertNotIn("a:1", warning)
+        self.assertIn("not in the config", warning)
+
+    def test_different_model_after_a_request(self):
+        warning, = self.run_with_loaded(
+            [], ["a:1", "x:1"], ["a:1"], ["b:1"], ["b:1"]
+        )
+        self.assertIn("x:1", warning)
+
+    def test_requested_model_is_gone(self):
+        other, gone = self.run_with_loaded(
+            [], ["x:1"], ["a:1"], ["b:1"], ["b:1"]
+        )
+        self.assertIn("x:1", other)
+        self.assertIn("a:1 is no longer loaded", gone)
+
+    def test_failed_request_does_not_need_a_loaded_model(self):
+        self.assertEqual([], self.run_with_loaded(
+            [], [], ["a:1"], ["b:1"], ["b:1"],
+            answers=[ConnectionError("down")],
+        ))
+
+    def test_unknown_loaded_models_give_no_warning(self):
+        self.assertEqual([], self.run_with_loaded(
+            *[ConnectionError("down")] * 5
+        ))
 
 
 class OutputLimitTest(RunnerTest):
