@@ -706,8 +706,8 @@ class WarmLatencyTest(unittest.TestCase):
         )
 
         self.assertEqual(1, latency["m"]["warm_reload_count"])
-        self.assertRegex(table, r"WARM MED\s+RELOADS")
-        self.assertRegex(table, r" 2\.000\s+1\s")
+        self.assertRegex(table, r"WARM MED\s+OVERHEAD\s+RELOADS")
+        self.assertRegex(table, r" 2\.000\s+N/A\s+1\s")
 
     def test_saved_mimo_reload_is_counted(self):
         for name, expected in (
@@ -899,6 +899,51 @@ class ContractTest(unittest.TestCase):
             },
             summary["by_question"],
         )
+
+
+class ClientOverheadTest(unittest.TestCase):
+
+    def latency(self, *pairs):
+        return analyzer.calculate_latency(
+            [
+                make_record(
+                    "Paris",
+                    number=number,
+                    request_latency_seconds=latency,
+                    metrics={"total_duration_ns": duration},
+                )
+                for number, (latency, duration) in enumerate(pairs)
+            ],
+            ["m"],
+        )
+
+    def report(self, latency):
+        _, summary = evaluate_records(make_record("Paris"))
+        return printed(analyzer.print_judgment_table, summary, latency, {})
+
+    def test_high_overhead_gives_a_warning(self):
+        latency = self.latency(
+            (3.0, 1_000_000_000), (4.1, 2_000_000_000), (9.0, 8_900_000_000),
+            (None, 1_000_000_000), (5.0, None),
+        )
+        overhead = latency["m"]["client_overhead"]
+        self.assertEqual(3, overhead["count"])
+        self.assertEqual(2.0, overhead["median_seconds"])
+
+        report = self.report(latency)
+        self.assertRegex(report, r"WARM MED\s+OVERHEAD")
+        self.assertRegex(report, r"WARNING: m: .*2\.000 s")
+
+    def test_normal_overhead_gives_no_warning(self):
+        # The saved latency is rounded and can be a little too small.
+        latency = self.latency((1.0, 1_000_400_000), (2.0, 1_999_000_000))
+        self.assertEqual(0.0, latency["m"]["client_overhead"]["min_seconds"])
+        self.assertNotIn("WARNING", self.report(latency))
+
+    def test_unknown_overhead(self):
+        latency = self.latency((None, None))
+        self.assertIsNone(latency["m"]["client_overhead"]["median_seconds"])
+        self.assertNotIn("WARNING", self.report(latency))
 
 
 if __name__ == "__main__":

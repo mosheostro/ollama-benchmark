@@ -146,6 +146,10 @@ The main latency number of a model is the median of `warm_inference`; the
 first request is excluded. `warm_reload_count` is the number of warm
 requests with a load duration above 1 second. They stay in the statistics.
 
+`client_overhead` is the request latency minus Ollama's own total duration,
+for all requests that have both. A median above 0.5 seconds gives a warning,
+because the latency then measures more than the model.
+
 Repeated prompts may use the prompt cache of Ollama, so the prompt
 evaluation speed of repetitions is not a cold measurement.
 

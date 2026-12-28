@@ -73,6 +73,9 @@ SCHEMA_VERSION = "4.1"
 # CONSTANTS
 # ============================================================
 
+# Not "localhost": Windows tries IPv6 first, and every new connection
+# to an Ollama server that listens on IPv4 then takes 2 seconds.
+DEFAULT_HOST = "http://127.0.0.1:11434"
 DEFAULT_TIMEOUT = 300
 DEFAULT_NUM_CTX = 8192
 PS_TIMEOUT = 15
@@ -297,7 +300,7 @@ def get_ollama_host(config):
     return (
         ollama_config.get("host")
         or os.environ.get("OLLAMA_HOST")
-        or "http://localhost:11434"
+        or DEFAULT_HOST
     )
     
     

@@ -1,6 +1,7 @@
 import contextlib
 import io
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -274,6 +275,27 @@ class ContextTest(RunnerTest):
         self.assertEqual(8192, benchmark["num_ctx"])
         self.assertEqual(3, benchmark["repetitions"])
         self.assertEqual(300, benchmark["request_timeout_seconds"])
+
+
+class HostTest(unittest.TestCase):
+
+    def test_default_host_avoids_the_slow_ipv6_attempt(self):
+        with mock.patch.dict(os.environ):
+            os.environ.pop("OLLAMA_HOST", None)
+            self.assertEqual(
+                "http://127.0.0.1:11434", runner.get_ollama_host(make_config())
+            )
+
+    def test_explicit_hosts_are_kept(self):
+        config = make_config()
+
+        with mock.patch.dict(os.environ, {"OLLAMA_HOST": "http://env:1"}):
+            self.assertEqual("http://env:1", runner.get_ollama_host(config))
+
+            config["ollama"]["host"] = "http://localhost:11434"
+            self.assertEqual(
+                "http://localhost:11434", runner.get_ollama_host(config)
+            )
 
 
 class PlacementTest(RunnerTest):

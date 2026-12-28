@@ -165,6 +165,10 @@ Recommended fields:
                                                              excluding secrets.
   ----------------------------------------------------------------------------------
 
+The host is `ollama.host` from the config, else `OLLAMA_HOST`, else
+`http://127.0.0.1:11434`. The default is not `localhost`: on Windows every new
+connection to it first tries IPv6, which adds about 2 seconds to a request.
+
 Do not store credentials, API keys, or other secrets.
 
 ## 5. Environment object

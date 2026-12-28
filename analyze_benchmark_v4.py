@@ -1239,6 +1239,9 @@ def calculate_statistics(values: list[float]) -> dict:
 # so the exact threshold is not important.
 RELOAD_THRESHOLD_NS = 1_000_000_000
 
+# Normal is about 0.001 s, a slow reconnect costs about 2 s.
+CLIENT_OVERHEAD_WARNING_SECONDS = 0.5
+
 
 def summarize_placement(results: list[dict]) -> dict:
     """
@@ -1354,6 +1357,18 @@ def calculate_latency(
         )
 
         output[model]["placement"] = summarize_placement(model_results)
+
+        # Time that is not part of Ollama's own total duration.
+        output[model]["client_overhead"] = calculate_statistics([
+            max(
+                get_request_latency(result)
+                - get_total_duration(result) / 1_000_000_000,
+                0,
+            )
+            for result in model_results
+            if get_request_latency(result) is not None
+            and get_total_duration(result) is not None
+        ])
 
     return output
 
@@ -2258,9 +2273,9 @@ def print_judgment_table(
 ) -> None:
 
     print()
-    print("=" * 133)
+    print("=" * 143)
     print("MODEL JUDGMENT SUMMARY")
-    print("=" * 133)
+    print("=" * 143)
 
     print(
         f"{'MODEL':<22}"
@@ -2273,18 +2288,26 @@ def print_judgment_table(
         f"{'Q PASSED':>10}"
         f"{'Q MIXED':>9}"
         f"{'WARM MED':>11}"
+        f"{'OVERHEAD':>10}"
         f"{'RELOADS':>9}"
         f"{'MIN GPU %':>11}"
         f"{'AVG CHARS':>12}"
     )
 
-    print("-" * 133)
+    print("-" * 143)
 
     def format_value(value, decimals=1):
         return (
             f"{value:.{decimals}f}"
             if value is not None
             else "N/A"
+        )
+
+    def get_overhead(model):
+        return (
+            latency.get(model, {})
+            .get("client_overhead", {})
+            .get("median_seconds")
         )
 
     for model, values in summary.items():
@@ -2326,12 +2349,22 @@ def print_judgment_table(
             f"{passed_questions:>10}"
             f"{questions['mixed']:>9}"
             f"{format_value(warm_median, 3):>11}"
+            f"{format_value(get_overhead(model), 3):>10}"
             f"{reloads:>9}"
             f"{format_value(gpu_percent):>11}"
             f"{format_value(average_chars):>12}"
         )
 
-    print("-" * 133)
+    print("-" * 143)
+
+    for model in summary:
+        overhead = get_overhead(model) or 0
+
+        if overhead > CLIENT_OVERHEAD_WARNING_SECONDS:
+            print(
+                f"WARNING: {model}: the latency contains {overhead:.3f} s "
+                f"(median) outside Ollama, for example slow connections."
+            )
 
 
 def print_findings(evaluations: list[dict]) -> None:
