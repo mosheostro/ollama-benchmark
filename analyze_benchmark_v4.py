@@ -2223,10 +2223,23 @@ def build_summary(
                 evaluation.get("question_id"), []
             ).append(evaluation)
 
-        passed_questions = sum(
-            all(e.get("judgment") == "PASS" for e in group)
-            for group in repetitions.values()
-        )
+        passed_questions = [
+            question_id
+            for question_id, group in repetitions.items()
+            if all(e.get("judgment") == "PASS" for e in group)
+        ]
+
+        def count_questions(prefix):
+            return {
+                "total": sum(
+                    str(question_id).startswith(prefix)
+                    for question_id in repetitions
+                ),
+                "passed": sum(
+                    str(question_id).startswith(prefix)
+                    for question_id in passed_questions
+                ),
+            }
 
         def was_suspended(evaluation):
             return (
@@ -2274,8 +2287,10 @@ def build_summary(
             ),
             "questions": {
                 "total": len(repetitions),
-                "passed": passed_questions,
+                "passed": len(passed_questions),
                 "mixed": mixed_questions,
+                "base": count_questions("Q"),
+                "hard": count_questions("H"),
             },
             "by_question": by_question,
             "execution_failures": sum(
@@ -2538,20 +2553,22 @@ def print_judgment_table(
 ) -> None:
 
     print()
-    print("=" * 160)
+    print("=" * 180)
     print("MODEL JUDGMENT SUMMARY")
-    print("=" * 160)
+    print("=" * 180)
 
     print(
         f"{'MODEL':<22}"
+        f"{'Q PASSED':>10}"
+        f"{'BASE (Q)':>10}"
+        f"{'HARD (H)':>10}"
+        f"{'Q MIXED':>9}"
         f"{'PASS':>7}"
         f"{'MINOR':>8}"
         f"{'FAIL':>7}"
         f"{'MANUAL':>8}"
         f"{'ANSWERED':>10}"
         f"{'PASS %':>9}"
-        f"{'Q PASSED':>10}"
-        f"{'Q MIXED':>9}"
         f"{'WARM MED':>11}"
         f"{'WARM N':>8}"
         f"{'OVERHEAD':>10}"
@@ -2561,7 +2578,7 @@ def print_judgment_table(
         f"{'AVG CHARS':>12}"
     )
 
-    print("-" * 160)
+    print("-" * 180)
 
     def format_value(value, decimals=1):
         return (
@@ -2593,7 +2610,13 @@ def print_judgment_table(
         answered = f"{values['evaluated_total']}/{values['total']}"
 
         questions = values["questions"]
-        passed_questions = f"{questions['passed']}/{questions['total']}"
+
+        def format_passed(counts):
+            return (
+                f"{counts['passed']}/{counts['total']}"
+                if counts["total"]
+                else "N/A"
+            )
 
         average_chars = (
             response_length.get(model, {})
@@ -2603,14 +2626,16 @@ def print_judgment_table(
 
         print(
             f"{model:<22}"
+            f"{format_passed(questions):>10}"
+            f"{format_passed(questions['base']):>10}"
+            f"{format_passed(questions['hard']):>10}"
+            f"{questions['mixed']:>9}"
             f"{values['PASS']:>7}"
             f"{values['MINOR_VIOLATION']:>8}"
             f"{values['FAIL']:>7}"
             f"{values['MANUAL_REVIEW']:>8}"
             f"{answered:>10}"
             f"{format_value(values['pass_rate_percent']):>9}"
-            f"{passed_questions:>10}"
-            f"{questions['mixed']:>9}"
             f"{format_value(warm.get('median_seconds'), 3):>11}"
             f"{warm.get('count', 0):>8}"
             f"{format_value(get_overhead(model), 3):>10}"
@@ -2620,7 +2645,7 @@ def print_judgment_table(
             f"{format_value(average_chars):>12}"
         )
 
-    print("-" * 160)
+    print("-" * 180)
 
     for model, values in summary.items():
         overhead = get_overhead(model) or 0
