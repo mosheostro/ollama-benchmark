@@ -974,8 +974,20 @@ def check_sum_function(function: ast.FunctionDef) -> str:
 
     arguments = function.args
 
+    # The built-in sum is not what the function calls or returns.
+    redefines_sum = function.name == "sum" or any(
+        (isinstance(node, ast.arg) and node.arg == "sum")
+        or (
+            isinstance(node, ast.Name)
+            and node.id == "sum"
+            and isinstance(node.ctx, ast.Store)
+        )
+        for node in ast.walk(function)
+    )
+
     if (
-        function.decorator_list
+        redefines_sum
+        or function.decorator_list
         or len(arguments.args) != 1
         or arguments.posonlyargs
         or arguments.kwonlyargs

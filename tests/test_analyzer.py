@@ -469,6 +469,23 @@ class PythonFunctionTest(unittest.TestCase):
             "from typing import List\ndef f(xs: List[int]):\n    return sum(xs)",
         )
 
+    def test_redefined_sum_needs_review(self):
+        self.check(
+            "MANUAL_REVIEW",
+            "sum = 0\nfor x in xs:\n    sum += x\nreturn sum",
+            "sum = sum(xs)\nreturn sum",
+            "total = 0\nfor sum in xs:\n    total += sum\nreturn total",
+        )
+        self.check_code(
+            "MANUAL_REVIEW",
+            "def sum(xs):\n    return sum(xs)",
+            "def sum(xs):\n    return sum(xs, 5)",
+            "def sum(xs):\n    total = 0\n    for x in xs:\n"
+            "        total += x\n    return total",
+            "def f(sum):\n    total = 0\n    for x in sum:\n"
+            "        total += x\n    return total",
+        )
+
     def test_extra_text_fails_even_if_the_code_is_unknown(self):
         self.check_code(
             "FAIL",

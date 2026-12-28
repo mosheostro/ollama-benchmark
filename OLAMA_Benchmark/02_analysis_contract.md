@@ -247,7 +247,9 @@ rather than treating an irrelevant dimension as PASS.
     equals a space.
 -   Keyword terms match whole words and whole numbers: `95` does not match
     `950`. A unit may be attached to the number (`1024B`), and `1024.0` is `1024`. Concept terms match word beginnings: `vector` matches `vectors`.
--   A term right after a negator ("not 1024") is negated and does not count.
+-   A term right after a negator ("not 1024") is negated. If all its
+    occurrences are negated it counts as missing; a keyword that is both
+    affirmed and negated gives `MANUAL_REVIEW`.
 -   A keyword followed by a negated verb ("Paris is not the capital") gives
     `MANUAL_REVIEW`, unless the rule sets `allow_negation_after`.
 -   Concept groups: words inside a group are alternatives. All groups found
@@ -301,11 +303,17 @@ rather than treating an irrelevant dimension as PASS.
   Q10                                 Parse code using Python `ast`; never
                                       execute it. Accept `return sum(arg)`,
                                       assign then return, and a simple
-                                      accumulator loop. A non-zero start
+                                      accumulator loop. `FAIL`: invalid
+                                      Python, `sum` with a non-zero start
                                       value, a constant returned first, no
-                                      `return`, or text outside the code is
-                                      `FAIL`. Any other structure is
-                                      `MANUAL_REVIEW`.
+                                      `return`, text outside the code,
+                                      several code blocks, or anything else
+                                      than one top-level function next to
+                                      imports, for example a lambda. Any
+                                      other body is `MANUAL_REVIEW`,
+                                      including a loop with another start
+                                      value, imports, and a function that is
+                                      named `sum` or redefines `sum`.
   -----------------------------------------------------------------------
 
 ### Known limits of lexical scoring
