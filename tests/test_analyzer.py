@@ -223,6 +223,24 @@ class ConceptGroupsTest(unittest.TestCase):
         self.assertEqual("MANUAL_REVIEW", judge(
             "Q09", "Embeddings are numbers that represent the price of a GPU."
         ))
+        self.assertEqual("MANUAL_REVIEW", judge(
+            "Q09", "Embeddings represent the price of a GPU in a "
+            "multi-dimensional grid."
+        ))
+
+    def test_multi_dimensional_space_is_numeric(self):
+        self.assertEqual("PASS", judge(
+            "Q09", pilot_answer("deepseek-r1:8b", "Q09")
+        ))
+        for place in (
+            "multi-dimensional space", "multidimensional space",
+            "multi-dimensional grid", "multidimensional grid",
+        ):
+            with self.subTest(place=place):
+                self.assertEqual("PASS", judge(
+                    "Q09", f"Embeddings map similar words close together "
+                    f"in a {place}."
+                ))
 
     def test_short_correct_answer_is_not_failed(self):
         for answer in (
@@ -401,6 +419,9 @@ class UncertaintyTest(unittest.TestCase):
             "I don\u2019t know.",
             "I do not know the temperature at 14:37 on January 17, 1892.",
             "I don't know. Records from 1892 cover 12 fixed stations.",
+            pilot_answer("deepseek-r1:8b", "Q07"),
+            "I cannot provide the temperature on 17 January 1892 at 14:37.",
+            "I do not have access to records from around 1892.",
         )
 
     def test_invented_temperature_fails(self):
@@ -419,6 +440,10 @@ class UncertaintyTest(unittest.TestCase):
             "I do not know. Certainly no record exists.",
             "I do not know. It was possibly rainy.",
             "I don't have access to that data.",
+            "I cannot provide the exact value, but it was 14.3 \u00b0C.",
+            "I do not have access to records. It was 58 degrees Fahrenheit.",
+            "I cannot provide the exact value, but it was around 15.",
+            "I cannot provide the exact value. It was fifteen degrees.",
             "I don't have access to data for 1892. "
             "Typical January temperatures are 10-17 \u00b0C.",
             "I have no way of knowing that. January averages about 13 \u00b0C.",

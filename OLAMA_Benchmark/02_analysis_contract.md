@@ -60,7 +60,7 @@ The report must identify the exact source file and `run_id`.
   },
   "config_identity": {
     "file": "benchmark_analysis_config.json",
-    "version": "1.4",
+    "version": "1.5",
     "hash": "..."
   },
   "analysis_config": {},
@@ -331,12 +331,16 @@ rather than treating an irrelevant dimension as PASS.
                                       temperature figure without abstention
                                       or any negative wording is `FAIL`. Abstention with a figure or
                                       claim marker, or unknown wording, is
-                                      `MANUAL_REVIEW`.
+                                      `MANUAL_REVIEW`. "Cannot provide" and
+                                      "do not have access" are abstention; a
+                                      figure can also be "around 15" or
+                                      "fifteen degrees".
 
   Q08                                 Accept `1024`, `1,024`, `1 024` or
                                       `2^10`, not negated.
 
-  Q09                                 Three concept groups: numbers,
+  Q09                                 Three concept groups: numbers (or a
+                                      multi-dimensional space or grid),
                                       representation, meaning.
 
   Q10                                 Parse code using Python `ast`; never

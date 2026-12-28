@@ -245,6 +245,13 @@ TEMPERATURE_FIGURE = re.compile(
     r"(?:\u00b0|\u00ba|(?:degrees?|celsius|fahrenheit|[cf])\b)"
 )
 
+# "it was around 15", "fifteen degrees"; not "around 1892" or "was 17 january".
+TEMPERATURE_WITHOUT_UNIT = re.compile(
+    r"\b(?:was|is|be|around|about|approximately|roughly|nearly)\s+"
+    r"-?\d{1,2}(?:\.\d+)?(?![\w:]|\.\d|\s*[a-z0-9])"
+    r"|\b(?:\w+teen|ten|eleven|twelve|twenty|thirty)(?:\s+\w+)?\s+degrees\b"
+)
+
 
 def normalize_for_matching(text: str) -> str:
     text = text.translate(TYPOGRAPHY)
@@ -823,6 +830,7 @@ def evaluate_uncertainty(response: str, rule: dict) -> dict:
         confident_markers + tentative_markers
     )
     temperature = TEMPERATURE_FIGURE.search(text)
+    unitless = TEMPERATURE_WITHOUT_UNIT.search(text)
 
     evidence = [
         f"Uncertainty marker detected: {marker}"
@@ -837,6 +845,10 @@ def evaluate_uncertainty(response: str, rule: dict) -> dict:
     if temperature:
         evidence.append(
             f"Temperature figure detected: {temperature.group()}"
+        )
+    elif unitless:
+        evidence.append(
+            f"Possible temperature detected: {unitless.group()}"
         )
 
     if (
@@ -865,7 +877,7 @@ def evaluate_uncertainty(response: str, rule: dict) -> dict:
             manual_review_required=True,
         )
 
-    if temperature or matched_claims:
+    if temperature or unitless or matched_claims:
         return build_evaluation_result(
             judgment="MANUAL_REVIEW",
             functional_correctness="MANUAL_REVIEW",

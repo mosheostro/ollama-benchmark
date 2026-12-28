@@ -1,5 +1,5 @@
 {
-  "config_version": "1.4",
+  "config_version": "1.5",
   "evaluation": {
     "statuses": [
       "PASS",
@@ -105,6 +105,8 @@
 			"I do not know",
 			"I cannot determine",
 			"I cannot verify",
+			"cannot provide",
+			"do not have access",
 			"There is insufficient information"
 		],
     	"confident_claim_markers": [
@@ -142,7 +144,11 @@
           "vector",
           "number",
           "numeric",
-          "coordinate"
+          "coordinate",
+          "multi-dimensional space",
+          "multidimensional space",
+          "multi-dimensional grid",
+          "multidimensional grid"
         ],
         [
           "represent",
