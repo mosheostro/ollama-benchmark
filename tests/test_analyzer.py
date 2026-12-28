@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from copy import deepcopy
 from pathlib import Path
@@ -984,7 +985,8 @@ class RepetitionTest(unittest.TestCase):
         _, summary = evaluate_records(
             make_record("Paris", "Q02", 1),
             make_record("1000", "Q08", 2),
-            make_record("ok", "H98", 3),
+            # A minor violation is not a passed question.
+            make_record("Half of 90:\n45", "H09", 3),
             # Unanswered questions count against the model.
             make_record("", "H99", 4),
             make_record("", "H97", 5, status="timeout"),
@@ -1281,6 +1283,25 @@ class ExactAnswerTest(unittest.TestCase):
         self.check("PASS", "9.09,9.9", "9.09, 9.9", "9.09, 9.9.")
         self.check("PASS", "Thursday 20:00", "thursday 20:00")
 
+    def test_nested_emphasis_and_long_fences(self):
+        self.check(
+            "PASS", "1485",
+            "**`1485`**", "`**1485**`", "**_1485_**", "**`1485`.**",
+            "**_`1485`_**", "````\n1485\n````", "~~~\n1485\n~~~",
+        )
+        self.check("PASS", "NOT_STATED", "**`NOT_STATED`**")
+        self.check(
+            "PASS", "A,C,D,B,E",
+            "**`A, C, D, B, E`**", "**`A`, `C`, `D`, `B`, `E`**",
+        )
+        self.check("MINOR_VIOLATION", "1485", "Steps\n**`1485`**")
+
+    def test_long_marker_runs_are_fast(self):
+        for marker in "`*_":
+            start = time.perf_counter()
+            self.check("FAIL", "1485", marker * 5_000)
+            self.assertLess(time.perf_counter() - start, 1.5)
+
     def test_extra_text_before_the_answer(self):
         self.check(
             "MINOR_VIOLATION", "1485",
@@ -1292,11 +1313,12 @@ class ExactAnswerTest(unittest.TestCase):
         self.check(
             "FAIL", "1485",
             "1486", "14850", "The answer is 1485.", "1485\nThat is all.",
-            "1485..", "14 85", "14*8*5", "-1485", "1485.0", "<think>1485",
+            "1485..", "14 85", "14*8*5", "14_85_", "-1485", "1485.0", "<think>1485",
             "```\n```",
         )
         self.check("FAIL", "NOT_STATED", "NOT STATED", "14", "NOTSTATED")
-        self.check("FAIL", "A,C,D,B,E", "A C D B E", "A,C,D,E,B", "ACDBE")
+        self.check("FAIL", "A,C,D,B,E", "A C D B E", "A,C,D,E,B", "ACDBE",
+                   "A,\nC,\nD,\nB,\nE")
         self.check("FAIL", "1 1 2 3", "1 1 3 3", "1123", "1\n1\n2\n3")
 
     def test_dimensions(self):

@@ -1177,14 +1177,21 @@ def evaluate_python_function(response: str, rule: dict) -> dict:
 
 
 MARKDOWN_EMPHASIS = re.compile(
-    r"(?<!\w)(\*{1,3}|_{1,3}|`+)(?=\S)(.+?)(?<=\S)\1(?!\w)"
+    r"(?<!\w)(\*{1,3}|_{1,3}|`{1,3})(?=\S)(.{1,200}?)(?<=\S)\1(?!\w)"
 )
 
-CODE_FENCE_LINE = re.compile(r"^\s*```[\w+-]*\s*$", re.MULTILINE)
+CODE_FENCE_LINE = re.compile(
+    r"^\s*(?:`{3,}|~{3,})[\w+-]*\s*$", re.MULTILINE
+)
 
 
 def normalize_exact_answer(text: str) -> str:
-    text = MARKDOWN_EMPHASIS.sub(r"\2", CODE_FENCE_LINE.sub("", text))
+    text = CODE_FENCE_LINE.sub("", text)
+
+    # Emphasis can be nested, for example bold code.
+    for _ in range(3):
+        text = MARKDOWN_EMPHASIS.sub(r"\2", text)
+
     text = text.strip().removesuffix(".").rstrip()
     return re.sub(r"[^\S\n]*,[^\S\n]*", ",", text).casefold()
 
