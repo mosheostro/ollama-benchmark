@@ -1242,6 +1242,39 @@ RELOAD_THRESHOLD_NS = 1_000_000_000
 # Normal is about 0.001 s, a slow reconnect costs about 2 s.
 CLIENT_OVERHEAD_WARNING_SECONDS = 0.5
 
+# The same margin as in the benchmark runner.
+SUSPENSION_MARGIN_SECONDS = 60
+
+
+def mark_suspended_requests(benchmark: dict) -> None:
+    """
+    Add interrupted_by_suspension, in memory only, to records of files
+    that do not have it. It follows from the timestamps and the timeout.
+    """
+
+    timeout = (
+        benchmark.get("configuration") or {}
+    ).get("request_timeout_seconds")
+
+    for result in benchmark["results"]:
+
+        if "interrupted_by_suspension" in result:
+            continue
+
+        try:
+            wall_time = (
+                datetime.fromisoformat(result.get("request_finished_at"))
+                - datetime.fromisoformat(result.get("request_started_at"))
+            ).total_seconds()
+
+            suspended = wall_time > timeout + SUSPENSION_MARGIN_SECONDS
+
+        # Not recorded, so nothing is known about a suspension.
+        except (TypeError, ValueError):
+            suspended = False
+
+        result["interrupted_by_suspension"] = suspended
+
 
 def summarize_placement(results: list[dict]) -> dict:
     """
@@ -1622,6 +1655,13 @@ def calculate_reliability(
 
         planned = len(model_results)
 
+        # Failed because of the computer, not because of the model.
+        suspended = sum(
+            bool(result.get("interrupted_by_suspension"))
+            and result.get("status") in {"timeout", "error"}
+            for result in model_results
+        )
+
         terminal = sum(
             counts[status]
             for status in terminal_statuses
@@ -1634,8 +1674,8 @@ def calculate_reliability(
         )
 
         nonempty_response_rate = (
-            round(counts["success"] / planned * 100, 1)
-            if planned > 0
+            round(counts["success"] / (planned - suspended) * 100, 1)
+            if planned > suspended
             else None
         )
 
@@ -1643,6 +1683,7 @@ def calculate_reliability(
             "planned": planned,
             "attempted": attempted,
             **counts,
+            "suspended": suspended,
             "terminal": terminal,
             "completion_rate_percent": completion_rate,
             "nonempty_response_rate_percent": (
@@ -1852,7 +1893,22 @@ def build_evaluations(
                     manual_review_required=True,
                 )
 
-        # 3. Request was not successfully completed.
+        # 3. Request was interrupted by a suspended computer.
+        elif (
+            status in {"timeout", "error"}
+            and result.get("interrupted_by_suspension")
+        ):
+
+            evaluation = build_evaluation_result(
+                judgment=None,
+                reason=(
+                    f"Quality evaluation skipped because the computer was "
+                    f"suspended during the request (status '{status}')."
+                ),
+                evaluation_status="not_evaluated",
+            )
+
+        # 4. Request was not successfully completed.
         elif status in {"timeout", "error", "pending"}:
 
             evaluation = build_evaluation_result(
@@ -1882,6 +1938,9 @@ def build_evaluations(
             "execution_status": status,
             "completion_status": result.get(
                 "completion_status"
+            ),
+            "interrupted_by_suspension": bool(
+                result.get("interrupted_by_suspension")
             ),
 
             "evaluation_status": evaluation[
@@ -1975,10 +2034,17 @@ def build_summary(
             for group in repetitions.values()
         )
 
+        def was_suspended(evaluation):
+            return (
+                evaluation.get("interrupted_by_suspension")
+                and evaluation.get("execution_status") in {"timeout", "error"}
+            )
+
         mixed_questions = sum(
             len({
                 e.get("judgment") for e in group
                 if e.get("execution_status") != "pending"
+                and not was_suspended(e)
             }) > 1
             for group in repetitions.values()
         )
@@ -2020,6 +2086,11 @@ def build_summary(
             "by_question": by_question,
             "execution_failures": sum(
                 e.get("execution_status") in {"timeout", "error"}
+                and not was_suspended(e)
+                for e in model_evaluations
+            ),
+            "suspended": sum(
+                bool(was_suspended(e))
                 for e in model_evaluations
             ),
             "manual_review_required": sum(
@@ -2357,8 +2428,14 @@ def print_judgment_table(
 
     print("-" * 143)
 
-    for model in summary:
+    for model, values in summary.items():
         overhead = get_overhead(model) or 0
+
+        if values["suspended"]:
+            print(
+                f"WARNING: {model}: {values['suspended']} request(s) failed "
+                f"because the computer was suspended, not the model."
+            )
 
         if overhead > CLIENT_OVERHEAD_WARNING_SECONDS:
             print(
@@ -2779,6 +2856,8 @@ def load_analysis_inputs(path: Path) -> tuple[Path, dict, dict]:
 
     check_config_version(config, load_json(CONFIG_VERSIONS_PATH))
 
+    mark_suspended_requests(benchmark)
+
     return benchmark_path, benchmark, config
 
 
@@ -2789,6 +2868,12 @@ def calculate_analysis_metrics(benchmark: dict) -> dict:
 
     results = benchmark["results"]
     models = benchmark["models"]
+
+    # Durations that include a suspension say nothing about a model.
+    measured_results = [
+        result for result in results
+        if not result.get("interrupted_by_suspension")
+    ]
 
     metrics = {
         "reliability": calculate_reliability(
@@ -2802,12 +2887,12 @@ def calculate_analysis_metrics(benchmark: dict) -> dict:
         ),
 
         "performance": calculate_latency(
-            results,
+            measured_results,
             models,
         ),
 
         "token_metrics": calculate_token_metrics(
-            results,
+            measured_results,
             models,
         ),
 

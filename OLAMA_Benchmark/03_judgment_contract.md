@@ -139,6 +139,8 @@ In the JSON it is recorded as `evaluation_status = "not_evaluated"` with
 
   `manual_review_required`            Boolean.
 
+  `interrupted_by_suspension`         Boolean, from the benchmark record.
+
   `reason`                            Concise explanation.
   -----------------------------------------------------------------------
 
@@ -182,7 +184,9 @@ For each model, report:
 -   `pass_rate_percent`
 -   `questions`: `total`, `passed`, `mixed`
 -   `by_question`: the four judgments and `not_evaluated` per question ID
--   `execution_failures`: requests with status `timeout` or `error`
+-   `execution_failures`: requests with status `timeout` or `error`, without
+    the suspended ones
+-   `suspended`: requests that failed because the computer was suspended
 -   `manual_review_required`: records that need a manual review
 
 Define:
@@ -199,7 +203,7 @@ independent evidence:
 -   `total`: distinct question IDs.
 -   `passed`: questions with `PASS` in every repetition.
 -   `mixed`: questions whose repetitions have different outcomes. Not
-    evaluated is an outcome; pending repetitions are ignored.
+    evaluated is an outcome; pending and suspended repetitions are ignored.
 
 The pass rate is always shown together with `evaluated_total` out of the
 total number of requests.

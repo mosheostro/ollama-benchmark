@@ -298,6 +298,113 @@ class HostTest(unittest.TestCase):
             )
 
 
+class SleepTest(RunnerTest):
+
+    AWAKE = 0x80000003  # continuous, system and display required
+    NORMAL = 0x80000000
+
+    def run_with_states(self, client, system="Windows"):
+        with (
+            mock.patch.object(
+                runner.platform, "system", return_value=system
+            ),
+            mock.patch.object(
+                runner, "set_execution_state", return_value=1
+            ) as self.set_state,
+        ):
+            run = self.run_main(client)
+
+        self.states = [call.args[0] for call in self.set_state.call_args_list]
+        return run
+
+    def test_sleep_is_prevented_only_during_the_run(self):
+        client = FakeClient()
+        chat = client.chat
+        states_during_chat = []
+
+        def observed_chat(**request):
+            states_during_chat.append(self.set_state.call_args.args[0])
+            return chat(**request)
+
+        client.chat = observed_chat
+        self.run_with_states(client)
+
+        self.assertEqual([self.AWAKE] * 4, states_during_chat)
+        self.assertEqual([self.AWAKE, self.NORMAL], self.states)
+
+    def test_normal_sleep_is_restored_after_any_end(self):
+        for answer in (KeyboardInterrupt(), ConnectionError("down")):
+            with self.subTest(answer=answer):
+                self.run_with_states(FakeClient(answer))
+                self.assertEqual([self.AWAKE, self.NORMAL], self.states)
+
+        with self.assertRaises(SystemExit):
+            self.run_with_states(FakeClient(SystemExit()))
+
+        self.assertEqual(self.NORMAL, self.set_state.call_args.args[0])
+
+    def test_other_systems_are_not_touched(self):
+        run = self.run_with_states(FakeClient(), system="Linux")
+
+        self.assertEqual([], self.states)
+        self.assertEqual("completed", run["run_status"])
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows only")
+    def test_windows_accepts_the_flags(self):
+        self.assertTrue(runner.set_execution_state(self.AWAKE))
+        self.assertEqual(
+            self.AWAKE, runner.set_execution_state(self.NORMAL)
+        )
+
+
+class SuspensionTest(RunnerTest):
+
+    def run_with_durations(self, *pairs):
+        """Each pair is the wall time of a request and its answer."""
+
+        now = [1000.0]
+        client = FakeClient(*(answer for _, answer in pairs))
+        durations = [duration for duration, _ in pairs]
+        chat = client.chat
+
+        def slow_chat(**request):
+            now[0] += durations.pop(0) if durations else 1
+            return chat(**request)
+
+        client.chat = slow_chat
+        self.output = io.StringIO()
+
+        with mock.patch.object(runner.time, "time", lambda: now[0]):
+            return self.run_main(client, stdout=self.output)
+
+    def test_wall_time_and_suspension_are_recorded(self):
+        run = self.run_with_durations(
+            (3942.3, TimeoutError("slow")),
+            (300.4, TimeoutError("slow")),
+            (3942.3, make_response()),
+            (2.5, ConnectionError("down")),
+        )
+        self.assertEqual(
+            ["timeout", "timeout", "success", "error"], self.statuses(run)
+        )
+        self.assertEqual(
+            [3942.3, 300.4, 3942.3, 2.5],
+            [result["wall_time_seconds"] for result in run["results"]],
+        )
+        self.assertEqual(
+            [True, False, True, False],
+            [r["interrupted_by_suspension"] for r in run["results"]],
+        )
+        self.assertIsNone(run["results"][0]["request_latency_seconds"])
+        self.assertIn("WARNING: the computer was", self.output.getvalue())
+
+    def test_unsent_requests_have_no_wall_time(self):
+        run = self.run_main(FakeClient(make_response(), KeyboardInterrupt()))
+
+        self.assertIsNone(run["results"][2]["wall_time_seconds"])
+        self.assertFalse(run["results"][2]["interrupted_by_suspension"])
+
+
 class PlacementTest(RunnerTest):
 
     def loaded(self, name, size=8, size_vram=6, context_length=8192):

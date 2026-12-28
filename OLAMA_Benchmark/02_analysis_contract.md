@@ -105,10 +105,17 @@ For each model, report counts for:
 
 Also report: - `attempted` - `planned` - `terminal` -
 `completion_rate_percent` = terminal / planned × 100 -
-`nonempty_response_rate_percent` = success / planned × 100
+`nonempty_response_rate_percent` = success / (planned − suspended) × 100 -
+`suspended`
 
 Define `terminal` as success + empty_response + timeout + error. Pending
 is not terminal.
+
+`suspended` counts requests with status `timeout` or `error` that were
+interrupted by a suspension of the computer. They stay in the `timeout` or
+`error` count, but they are not blamed on the model. For files without
+`interrupted_by_suspension` it is derived from the request timestamps and the
+timeout, with the rule of contract 1, section 11.
 
 If planned is zero, percentages are `null`, not zero.
 
@@ -161,7 +168,8 @@ records that have it, the lowest share of the model in GPU memory
 Also report load-duration statistics separately. Label the first request
 as a candidate, not a confirmed cold start.
 
-Rules: - Ignore null, non-numeric, NaN, and infinite values. - If no
+Rules: - Requests interrupted by a suspension are left out of latency and
+token statistics. - Ignore null, non-numeric, NaN, and infinite values. - If no
 valid values exist, numeric summary fields are `null` and count is
 zero. - Standard deviation is sample standard deviation; for fewer than
 two observations it is `null`. - Do not include timeout/error records
@@ -206,7 +214,8 @@ For every request, quality evaluation must include: - `question_id` -
 `model` - `category` - `repetition` - `evaluation_status` -
 `evaluator_name` - `evaluator_version` - `judgment` -
 `functional_correctness` - `instruction_following` - `format_compliance` -
-`evidence` - `reason` - `manual_review_required`
+`evidence` - `reason` - `manual_review_required` -
+`interrupted_by_suspension`
 
 `evidence` is a list of sentences: matched and missing requirements,
 forbidden findings, and structural checks.

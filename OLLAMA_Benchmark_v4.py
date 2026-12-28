@@ -41,6 +41,7 @@ import uuid
 import math
 from urllib.parse import urlsplit, urlunsplit
 
+from contextlib import contextmanager
 from datetime import datetime
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -80,6 +81,15 @@ DEFAULT_TIMEOUT = 300
 DEFAULT_NUM_CTX = 8192
 PS_TIMEOUT = 15
 DEFAULT_REPETITIONS = 3
+
+# A request that takes this much longer than its timeout
+# was running while the computer was suspended.
+SUSPENSION_MARGIN_SECONDS = 60
+
+# SetThreadExecutionState flags of Windows.
+ES_CONTINUOUS = 0x80000000
+ES_SYSTEM_REQUIRED = 0x00000001
+ES_DISPLAY_REQUIRED = 0x00000002
 
 SAVE_ATTEMPTS = 5
 SAVE_RETRY_SECONDS = 1
@@ -593,6 +603,44 @@ def collect_hardware():
     }
 
 # ============================================================
+# SLEEP PREVENTION
+# ============================================================
+
+def set_execution_state(flags):
+    """Return the previous state, or 0 when Windows refuses."""
+
+    import ctypes
+
+    function = ctypes.windll.kernel32.SetThreadExecutionState
+    function.argtypes = [ctypes.c_uint32]
+    function.restype = ctypes.c_uint32
+
+    return function(flags)
+
+
+@contextmanager
+def prevent_sleep():
+    """
+    Keep Windows awake during a run. The display stays on too, because
+    a Modern Standby computer goes to standby when its display turns off.
+    """
+
+    if platform.system() != "Windows":
+        yield
+        return
+
+    if not set_execution_state(
+        ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED
+    ):
+        print("\nWARNING: Windows may go to sleep during this run.")
+
+    try:
+        yield
+
+    finally:
+        set_execution_state(ES_CONTINUOUS)
+
+# ============================================================
 # OLLAMA MONITORING
 # ============================================================
 
@@ -905,6 +953,10 @@ def create_request_record(
 
         "request_latency_seconds": None,
 
+        "wall_time_seconds": None,
+
+        "interrupted_by_suspension": False,
+
         "metrics": {},
 
         "placement": None,
@@ -1186,6 +1238,8 @@ def run_benchmark(
 
             result["request_started_at"] = datetime.now().astimezone().isoformat()
 
+            wall_start = time.time()
+
             try:
 
                 request_data = ask_model(
@@ -1248,6 +1302,23 @@ def run_benchmark(
 
                 result["request_finished_at"] = (
                     datetime.now().astimezone().isoformat()
+                )
+
+                result["wall_time_seconds"] = round(
+                    time.time() - wall_start,
+                    3,
+                )
+
+                result["interrupted_by_suspension"] = (
+                    result["wall_time_seconds"]
+                    > run["configuration"]["request_timeout_seconds"]
+                    + SUSPENSION_MARGIN_SECONDS
+                )
+
+            if result["interrupted_by_suspension"]:
+                print(
+                    "\nWARNING: the computer was suspended "
+                    "during this request."
                 )
 
             result["placement"] = get_placement(ps_client, model)
@@ -1530,17 +1601,18 @@ def main():
     # BENCHMARK EXECUTION
     # --------------------------------------------------------
 
-    run_benchmark(
-        client=client,
-        ps_client=ps_client,
-        ollama_path=ollama_path,
-        run=run,
-        results_file=results_file,
-        delay=delay,
-        keep_alive=keep_alive,
-        save_after_request=save_after_request,
-        retain_thinking=retain_thinking,
-    )
+    with prevent_sleep():
+        run_benchmark(
+            client=client,
+            ps_client=ps_client,
+            ollama_path=ollama_path,
+            run=run,
+            results_file=results_file,
+            delay=delay,
+            keep_alive=keep_alive,
+            save_after_request=save_after_request,
+            retain_thinking=retain_thinking,
+        )
 
 
 if __name__ == "__main__":

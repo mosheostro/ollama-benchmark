@@ -946,5 +946,83 @@ class ClientOverheadTest(unittest.TestCase):
         self.assertNotIn("WARNING", self.report(latency))
 
 
+class SuspensionTest(unittest.TestCase):
+
+    def test_suspension_is_derived_for_older_files(self):
+        def record(number, finished, **fields):
+            return make_record(
+                "", number=number, status="timeout",
+                request_started_at="2026-12-28T12:04:47+02:00",
+                request_finished_at=finished,
+                **fields,
+            )
+
+        benchmark = {
+            "configuration": {"request_timeout_seconds": 300},
+            "results": [
+                record(1, "2026-12-28T13:10:29+02:00"),
+                record(2, "2026-12-28T12:09:48+02:00"),
+                record(3, None),
+                record(4, "2026-12-28T13:10:29+02:00",
+                       interrupted_by_suspension=False),
+            ],
+        }
+        analyzer.mark_suspended_requests(benchmark)
+
+        self.assertEqual(
+            [True, False, False, False],
+            [
+                r["interrupted_by_suspension"]
+                for r in benchmark["results"]
+            ],
+        )
+
+        del benchmark["configuration"]
+        del benchmark["results"][0]["interrupted_by_suspension"]
+        analyzer.mark_suspended_requests(benchmark)
+        self.assertFalse(
+            benchmark["results"][0]["interrupted_by_suspension"]
+        )
+
+    def test_suspension_is_not_blamed_on_the_model(self):
+        suspended = {"interrupted_by_suspension": True}
+        records = [
+            make_record("Paris", number=1, repetition=1,
+                        request_latency_seconds=1.0),
+            make_record("", number=2, repetition=2, status="timeout",
+                        **suspended),
+            make_record("Paris", number=3, repetition=3,
+                        request_latency_seconds=3942.0, **suspended),
+        ]
+        benchmark = {"results": records, "models": ["m"]}
+        metrics = analyzer.calculate_analysis_metrics(benchmark)
+        evaluations, summary = analyzer.evaluate_quality(benchmark, CONFIG)
+
+        self.assertEqual(
+            1.0,
+            metrics["performance"]["m"]["request_latency"]["all"]
+            ["max_seconds"],
+        )
+        self.assertEqual(
+            1, metrics["token_metrics"]["m"]["prompt_tokens"]["all"]["count"]
+            + metrics["performance"]["m"]["request_latency"]["all"]["count"],
+        )
+        reliability = metrics["reliability"]["m"]
+        self.assertEqual(1, reliability["suspended"])
+        self.assertEqual(1, reliability["timeout"])
+        self.assertEqual(100.0, reliability["nonempty_response_rate_percent"])
+
+        self.assertEqual(
+            ["PASS", None, "PASS"], [e["judgment"] for e in evaluations]
+        )
+        self.assertIn("suspended", evaluations[1]["reason"])
+        self.assertEqual(0, summary["m"]["execution_failures"])
+        self.assertEqual(1, summary["m"]["suspended"])
+        self.assertEqual(0, summary["m"]["questions"]["mixed"])
+
+        table = printed(analyzer.print_judgment_table, summary, {}, {})
+        self.assertRegex(table, r"WARNING: m: 1 request.* suspended")
+
+
 if __name__ == "__main__":
     unittest.main()

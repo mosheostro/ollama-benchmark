@@ -296,6 +296,8 @@ back.
   "request_started_at": "2026-12-25T22:00:01",
   "request_finished_at": "2026-12-25T22:00:08",
   "request_latency_seconds": 7.123,
+  "wall_time_seconds": 7.124,
+  "interrupted_by_suspension": false,
   "metrics": {},
   "placement": null,
   "model_returned": "qwen3.5:9b",
@@ -361,6 +363,14 @@ back.
 
   `request_latency_seconds`   number/null             Wall-clock request
                                                       duration.
+
+  `wall_time_seconds`         number/null             Time from start to finish
+                                                      by the system clock, also
+                                                      for failed requests; null
+                                                      when it was not sent.
+
+  `interrupted_by_suspension` boolean                 The computer slept during
+                                                      the request (section 11).
 
   `metrics`                   object                  Ollama performance
                                                       metrics.
@@ -490,6 +500,14 @@ messages.
 -   A write that is refused because the file is locked is tried again for a
     few seconds. If saving after a request still fails, the run continues
     with a warning, and the next save writes all results.
+-   On Windows, idle sleep is prevented during a run and allowed again at its
+    end. The display stays on, because a Modern Standby computer goes to
+    standby when its display turns off. Closing the lid, the power button and
+    a low battery can still suspend the computer.
+-   `interrupted_by_suspension` is true when `wall_time_seconds` exceeds
+    `request_timeout_seconds` by more than 60 seconds: an awake client would
+    have stopped waiting. `status` keeps what was observed, for example
+    `timeout`. A shorter suspension is not detected.
 -   On Ctrl+C, preserve completed records, mark the run `interrupted`,
     set `finished_at`, recalculate summary, and save.
 -   A run-level failure must preserve already collected records and mark
