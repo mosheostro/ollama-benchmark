@@ -1189,14 +1189,56 @@ CODE_FENCE_LINE = re.compile(
 BOXED_ANSWER = re.compile(r"\\boxed\{([^{}]*)\}")
 
 
-def normalize_exact_answer(text: str) -> str:
+# One more item of a list: "F" or "2.0", not the word "because".
+LIST_ITEM_BEFORE = re.compile(r"(?<!\w)(?:\w|\d[\w.]*)\s*,\s*$")
+LIST_ITEM_AFTER = re.compile(r"\s*,\s*(?:\w|\d[\w.]*)(?!\w)")
+
+
+def strip_markdown(text: str) -> str:
     text = CODE_FENCE_LINE.sub("", text)
 
     # Emphasis can be nested, for example bold code.
     for _ in range(3):
         text = MARKDOWN_EMPHASIS.sub(r"\2", text)
 
-    text = text.strip().removesuffix(".").rstrip()
+    return text
+
+
+def contains_exact_answer(answer: str, expected: str) -> bool:
+    """
+    True if a longer answer contains the normalized expected answer as a
+    complete term that is not negated: not a part of another number, word
+    or list.
+    """
+
+    text = strip_markdown(answer).replace("\u2019", "'").casefold()
+    pattern = (
+        r"(?<![\w-])(?<!\w[.,:])(?<!\d[ \t])"
+        + r"\s*,\s*".join(map(re.escape, expected.split(",")))
+        + r"(?![\w-])(?![.,:]\w)(?![ \t]\d)"
+    )
+
+    for match in re.finditer(pattern, text):
+        before, after = text[:match.start()], text[match.end():]
+
+        if not re.search(r"\w", before + after):
+            continue
+
+        if NEGATION_BEFORE.search(before) or NEGATION_AFTER.match(after):
+            continue
+
+        if "," in expected and (
+            LIST_ITEM_BEFORE.search(before) or LIST_ITEM_AFTER.match(after)
+        ):
+            continue
+
+        return True
+
+    return False
+
+
+def normalize_exact_answer(text: str) -> str:
+    text = strip_markdown(text).strip().removesuffix(".").rstrip()
     return re.sub(r"[^\S\n]*,[^\S\n]*", ",", text).casefold()
 
 
@@ -1234,6 +1276,7 @@ def evaluate_exact_answer(response: str, rule: dict) -> dict:
         )
 
     boxed = BOXED_ANSWER.fullmatch(normalize_exact_answer(last_line))
+    all_boxed = BOXED_ANSWER.findall(answer)
 
     if boxed and normalize_exact_answer(boxed[1]) == expected:
         return build_evaluation_result(
@@ -1242,6 +1285,24 @@ def evaluate_exact_answer(response: str, rule: dict) -> dict:
             format_compliance="MINOR_VIOLATION",
             reason="The last line is the expected answer in a LaTeX box.",
             evidence=evidence,
+        )
+
+    # The last box is the final answer, also when the text names another value.
+    wrong_box = (
+        all_boxed and normalize_exact_answer(all_boxed[-1]) != expected
+    )
+
+    if not wrong_box and contains_exact_answer(answer, expected):
+        return build_evaluation_result(
+            judgment="MANUAL_REVIEW",
+            functional_correctness="MANUAL_REVIEW",
+            format_compliance="MANUAL_REVIEW",
+            reason=(
+                "The expected answer appears inside a longer answer; "
+                "check that it is the final answer."
+            ),
+            evidence=evidence,
+            manual_review_required=True,
         )
 
     return build_evaluation_result(

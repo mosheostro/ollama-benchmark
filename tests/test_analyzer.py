@@ -1335,10 +1335,49 @@ class ExactAnswerTest(unittest.TestCase):
             "\\boxed{3}", "0 is tempting.\n\\boxed{3}", "\\boxed{}",
         )
 
+    def test_expected_answer_inside_a_longer_answer_needs_review(self):
+        self.check(
+            "MANUAL_REVIEW", "Thursday 20:00",
+            pilot_answer("mimo-v2.6:9b", "H04"),
+        )
+        self.check(
+            "MANUAL_REVIEW", "1485",
+            "The answer is 1485.", "1485\nThat is all.", "Answer: **1485**",
+            "1485, which is 1620 - 135.", "1485 requests", "(1485) succeed",
+            "The answer is \\boxed{1485}.", "It is not 1620. It is 1485.",
+        )
+        self.check(
+            "MANUAL_REVIEW", "A,C,D,B,E",
+            "The order is A, C, D, B, E, because A is first.",
+        )
+        self.check("MANUAL_REVIEW", "NO", "No, it was opened.")
+        self.check("MANUAL_REVIEW", "1 1 2 3", "It prints `1 1 2 3`.")
+
+    def test_other_values_are_not_the_expected_answer(self):
+        self.check(
+            "FAIL", "1485",
+            "It is not 1485.", "It isn\u2019t **1485**.", "1485 is not right.",
+            "The answer is 14850.", "The answer is 1485.5.",
+            "The answer is 1,485.", "The answer is -1485.",
+            "The answer is 21,1485.", "Version 2.1485 is right.",
+            "1485 or so.\n\\boxed{1620}", "<think>It is 1485.</think>\n1620",
+        )
+        self.check("FAIL", "0", "The result is 10 rows.", "It is 0.9 rows.")
+        self.check("FAIL", "NO", "YES, nothing else.", "YES, non-refundable.")
+        self.check(
+            "FAIL", "A,C,D,B,E",
+            "The order is A, C, D, B, E, F.", "The order is F, A, C, D, B, E.",
+        )
+        self.check(
+            "FAIL", "1 1 2 3",
+            "1 1 1 2 3", "It prints 1 1 1 2 3.", "It prints 1 1 2 3 5.",
+        )
+        self.check("FAIL", "NOT_STATED", "The price is not stated.")
+
     def test_everything_else_fails(self):
         self.check(
             "FAIL", "1485",
-            "1486", "14850", "The answer is 1485.", "1485\nThat is all.",
+            "1486", "14850", "1,485", "The answer is 1486.",
             "1485..", "14 85", "14*8*5", "14_85_", "-1485", "1485.0", "<think>1485",
             "```\n```",
         )
@@ -1353,9 +1392,14 @@ class ExactAnswerTest(unittest.TestCase):
             ("45", "PASS", "PASS"),
             ("Half of 90:\n45", "PASS", "MINOR_VIOLATION"),
             ("90", "FAIL", "NOT_APPLICABLE"),
+            ("It is 45 days.", "MANUAL_REVIEW", "MANUAL_REVIEW"),
         ):
             with self.subTest(answer=answer):
                 result = analyzer.evaluate_response(answer, rule)
+                self.assertEqual(
+                    functional == "MANUAL_REVIEW",
+                    result["manual_review_required"],
+                )
                 self.assertEqual(functional, result["functional_correctness"])
                 self.assertEqual(form, result["format_compliance"])
                 self.assertEqual(

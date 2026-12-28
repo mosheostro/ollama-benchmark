@@ -279,8 +279,12 @@ rather than treating an irrelevant dimension as PASS.
     commas.
 -   Equal is `PASS`. Extra text is `MINOR_VIOLATION` when the last non-empty
     line alone equals the expected answer, or when that line is the expected
-    answer in a LaTeX box, `\boxed{1485}`. Anything else is `FAIL`, also a
-    right value in another form, for example `1,485` or `45 days`.
+    answer in a LaTeX box, `\boxed{1485}`.
+-   `MANUAL_REVIEW`: a longer answer contains the expected answer somewhere
+    else as a complete term that is not negated, for example `45 days`. A
+    part of another number, word or list does not count.
+-   Anything else is `FAIL`: another value, a last LaTeX box with another
+    value, or the right value in another form, for example `1,485`.
 
 `json_equals` compares the answer with one `expected` object:
 
@@ -368,6 +372,8 @@ These cases are accepted and are not treated as defects:
     rule does not compare sentences.
 -   Q04 and Q09: a wrong answer that uses words from every group is `PASS`.
 -   Q06: only the number of words is checked, not their meaning.
+-   `exact_answer`: a wrong answer that also mentions the expected value is
+    `MANUAL_REVIEW`, for example "Yes, there is no exception" for `NO`.
 
 The question config may be revised to express stronger requirements.
 Analyzer must not invent hidden requirements that are absent from the
