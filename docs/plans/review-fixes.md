@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans or superpowers:subagent-driven-development to implement this plan commit by commit, after the owner approves it.
 
-**Status:** approved by the owner, with changes A and B (section 4) and the decisions in section 10. Commits 1-16 are done, followed by an independent review (section 12). The accepted limits of lexical scoring are listed in C2 section 11.
+**Status:** approved by the owner, with changes A and B (section 4) and the decisions in section 10. Commits 1-16 are done, followed by an independent review (section 12) and fixes from the first real run (section 13). The accepted limits of lexical scoring are listed in C2 section 11.
 **Baseline:** commit `a738e96`. Saved judgments: [`review-fixes-baseline.json`](review-fixes-baseline.json).
 
 **Goal:** make verdicts trustworthy and runs reproducible without losing the ability to read existing 4.0 result files.
@@ -47,7 +47,7 @@ No finding was rejected outright.
 - **F7, qwen.** The average is 30.4 s and the warm median 18.3 s, but the warm *average* is still 29.3 s. The gap comes mainly from long answers and the 101 s truncated Q06, not from loading.
 - **F7, "first request excluded" is not enough.**
   - In run `040008`, mimo reloaded in the middle of the run after a server disconnect. Q07 is labelled `warm_inference` but has 9.1 s of load and 20.1 s latency.
-  - When the model was already loaded, the first request still took about 2 s longer than Ollama's own total. The cause is on the client side and is not established.
+  - When the model was already loaded, the first request still took about 2 s longer than Ollama's own total. The cause is a new connection to `localhost` (section 13).
 - **F8.** Repeats at temperature 0 are not always identical. lfm2.5 gave the same bytes in all 10 runs, but mimo's Q01 and Q03 differ between its two runs. Repeats can therefore reveal unstable verdicts.
 - **F9.** That run failed because of a runner bug (`'str' object has no attribute 'isoformat'`), since fixed at R:775. It says nothing about the model.
 - **F10 is understated.** lfm2.5's two FAILs (Q06, Q10) are both false. Its Q01 PASS is also accidental: the real answer uses a Unicode hyphen, and only the reasoning text matches the rule. **Stripping reasoning before fixing hyphens would turn 10 PASSes into FAILs, so commit order matters.**
@@ -262,11 +262,11 @@ A verdict change that is not listed in section 5 is reported before it is commit
 
 ## 11. Not verified
 
-- Whether qwen3.5:9b finishes Q06 within 8192 tokens. It had produced 14,518 characters of reasoning when it was cut off and may use up any limit.
-- Whether the four models still fit in GPU memory at 8192, and at what speed.
-- `Client.ps()` against a live server. Its fields were checked only in the installed SDK source.
-- Whether Ollama stops generating promptly after a client timeout.
-- The cause of the extra 2 s on the first request.
+- Whether qwen3.5:9b finishes Q06 within 7000 tokens. In the first real run it was still generating after about 3,900 and 4,300 tokens when the computer went to standby.
+- Whether nemotron-3.5-bolt:e4b and deepseek-r1:8b fit in GPU memory at 8192. gemma4:e4b-it-qat and qwen3.5:9b do.
+- Whether the sleep prevention keeps this computer out of Modern Standby during a real run. Windows accepts the flags, but the documentation of `SetThreadExecutionState` does not mention Modern Standby. On battery, Windows may still go to standby.
+- That the client overhead is near zero in a real run. Only connections to `/api/version` were timed.
+- Whether Ollama honours `num_predict` and reports `done_reason` "length" for these models. Only the fake client was used.
 - Q03 and Q10 behaviour on answer styles that do not appear in the saved runs.
 
 ## 12. Independent review
@@ -279,7 +279,7 @@ Fixed, tests first. No saved verdict changed:
 - Q07 with an abstention in unknown words plus a typical temperature was FAIL. It is now MANUAL_REVIEW.
 - A short lock on the result file ended the run. Saving is retried for a few seconds, and a failed save after a request no longer stops the run.
 
-Open, minor, waiting for a decision by the owner:
+Minor findings. M1, M2 and M4-M7 were fixed later (section 13); M3 stays as a known limit, described in C2:
 - M1: the answer is saved after `ps()`, so a hard kill during a hanging `ps()` (up to 15 s) loses that one answer.
 - M2: no test notices swapped `client` and `ps_client`, a removed save after each request, or a print moved back into the request `try`.
 - M3: `attempted` counts an interrupted request in the analyzer but not in the runner.
@@ -287,3 +287,30 @@ Open, minor, waiting for a decision by the owner:
 - M5: Q10 `def sum(x): return sum(x)` is PASS although it never ends.
 - M6: `"configuration": null` stops the analyzer. The runner never writes it.
 - M7: Q04 "provide the model with accurate context" is FAIL, because no word group matches.
+
+## 13. First real run (2026-12-28)
+
+File: `benchmark_v4_20261228_115905.json`, two models, two repetitions. `num_ctx`, placement and repetitions worked. Two problems appeared that a fake client cannot show.
+
+**qwen3.5:9b Q06 "timed out" after 3942 s and 11600 s: the computer slept.**
+- The System log shows Modern Standby with the reason "Idle Timeout" from 12:06:24 to 13:10:30 and from 13:16:10 to 16:28:11. The computer was on AC power; display and sleep timeouts are both 5 minutes.
+- Ollama's `server.log` shows steady generation at about 40 tokens/s until standby, then a stall. The requests were cancelled on wake-up after 3,919 and 4,334 generated tokens, with `truncated = 0`. So the model was still generating and had not reached 8192 tokens.
+
+**Every request took 2.03 s longer than Ollama's own total.**
+- Reading the placement raised the idle gap between chat requests from about 3.3 s to 5.3 s or more. httpx closes idle connections after 5 s, so every request connected again.
+- New connections to `localhost` took 2.01-2.06 s (8 of 8), to `127.0.0.1` 0.001-0.015 s (8 of 8). `localhost` resolves to `::1` first, where nothing listens.
+
+| Item | Change | Verdict changes |
+|---|---|---|
+| B1 | Default host `127.0.0.1`; the analyzer reports the median client overhead and warns above 0.5 s | none |
+| B2 | No idle sleep during a run; `wall_time_seconds`; `interrupted_by_suspension`, derived from the timestamps for older files | none |
+| B3 | `num_predict`, default 7000, smaller than `num_ctx` | none |
+| B4 | M1, M2, M4, M6; `1024.0` equals `1024` | none |
+| B5 | M7: "model" counts as a use of the context in Q04; config_version 1.3 | none |
+| B6 | M5: a Q10 function that is named `sum` or redefines `sum` is MANUAL_REVIEW | none |
+
+Notes:
+- The display stays on during a run, because this computer enters standby when its display turns off.
+- A suspended request keeps its status but is left out of the latency and token statistics, `execution_failures` and the response rate. A suspension of less than 60 s beyond the timeout is not detected.
+- B6 also sends a correct loop to MANUAL_REVIEW when its accumulator variable is called `sum`.
+- `num_predict` includes thinking. 7000 tokens at 40 tokens/s take about 175 s, within the 300 s timeout.
