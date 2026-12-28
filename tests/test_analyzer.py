@@ -157,6 +157,15 @@ class KeywordTest(unittest.TestCase):
         self.check("FAIL", "Q08", "10240B", "1024.5B", "1024\u00b2", "x1024")
         self.check("FAIL", "Q02", "Parisian")
 
+    def test_zero_decimals_do_not_matter(self):
+        self.check("PASS", "Q08", "1024.0 bytes", "1,024.00 bytes")
+        self.check("PASS", "Q05", "95.0 documents")
+        self.check(
+            "FAIL", "Q08",
+            "1024.05 bytes", "1.024 bytes", "10240.0 bytes", "1024.000 bytes",
+        )
+        self.check("FAIL", "Q05", "95.000 documents", "95.01")
+
     def test_mixed_evidence_needs_review(self):
         self.check("MANUAL_REVIEW", "Q08", "1024 bytes. No, not 1024.")
 
@@ -663,6 +672,13 @@ class InputSelectionTest(unittest.TestCase):
                     )
                     with self.assertRaisesRegex(ValueError, "Unsupported"):
                         analyzer.load_analysis_inputs(path)
+
+    def test_missing_configuration_is_not_recorded(self):
+        path = self.add_run(
+            "20260104_000000", "completed", 1000, configuration=None
+        )
+        output = printed(analyzer.main, [str(path)])
+        self.assertRegex(output, r"Context:\s+not recorded")
 
     def test_unprintable_text_does_not_stop_the_analyzer(self):
         benchmark = analyzer.load_json(self.saved_run)

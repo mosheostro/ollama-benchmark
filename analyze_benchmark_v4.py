@@ -256,7 +256,10 @@ def normalize_for_matching(text: str) -> str:
     text = re.sub(r"(?<=[a-z])-(?=[a-z])", " ", text)
 
     # Thousands separators: "1,024" is 1024.
-    return re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", text)
+    text = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", text)
+
+    # "1024.0" is 1024; "95.000" can also mean 95 thousand.
+    return re.sub(r"(?<=\d)\.0{1,2}(?!\d)", "", text)
 
 
 def find_term(
@@ -3233,7 +3236,7 @@ def main(arguments: list[str] | None = None) -> None:
 
     print(f"\nSource:       {benchmark_path.name}")
     print(f"Temperature:  {benchmark['temperature']}")
-    configuration = benchmark.get("configuration", {})
+    configuration = benchmark.get("configuration") or {}
     print(f"Context:      {configuration.get('num_ctx', 'not recorded')}")
     print(f"Output limit: {configuration.get('num_predict', 'not recorded')}")
     print(f"Questions:    {benchmark['questions_count']}")

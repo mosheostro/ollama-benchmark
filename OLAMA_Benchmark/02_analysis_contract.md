@@ -246,7 +246,7 @@ rather than treating an irrelevant dimension as PASS.
     `*`, backticks and `_emphasis_` do not affect matching. A hyphen between letters
     equals a space.
 -   Keyword terms match whole words and whole numbers: `95` does not match
-    `950`. A unit may be attached to the number (`1024B`). Concept terms match word beginnings: `vector` matches `vectors`.
+    `950`. A unit may be attached to the number (`1024B`), and `1024.0` is `1024`. Concept terms match word beginnings: `vector` matches `vectors`.
 -   A term right after a negator ("not 1024") is negated and does not count.
 -   A keyword followed by a negated verb ("Paris is not the capital") gives
     `MANUAL_REVIEW`, unless the rule sets `allow_negation_after`.
