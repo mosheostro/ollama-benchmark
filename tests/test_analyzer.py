@@ -203,6 +203,15 @@ class ConceptGroupsTest(unittest.TestCase):
             "Q09", "Embeddings are numbers that represent the price of a GPU."
         ))
 
+    def test_short_correct_answer_is_not_failed(self):
+        for answer in (
+            "It provides the model with accurate context.",
+            "The main purpose of retrieval is to provide the model "
+            "with accurate context.",
+        ):
+            with self.subTest(answer=answer):
+                self.assertEqual("MANUAL_REVIEW", judge("Q04", answer))
+
     def test_all_some_none(self):
         rule = {"all_of": [["alpha"], ["beta", "gamma"]]}
         for answer, expected in (

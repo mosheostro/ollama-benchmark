@@ -58,7 +58,7 @@ The report must identify the exact source file and `run_id`.
   },
   "config_identity": {
     "file": "benchmark_analysis_config.json",
-    "version": "1.2",
+    "version": "1.3",
     "hash": "..."
   },
   "analysis_config": {},
@@ -116,6 +116,10 @@ interrupted by a suspension of the computer. They stay in the `timeout` or
 `error` count, but they are not blamed on the model. For files without
 `interrupted_by_suspension` it is derived from the request timestamps and the
 timeout, with the rule of contract 1, section 11.
+
+Known limit: a request interrupted by Ctrl+C stays `pending`. `attempted`
+counts it here, because it was started; `execution_summary.attempted` in the
+raw file counts only requests with a terminal status.
 
 If planned is zero, percentages are `null`, not zero.
 
