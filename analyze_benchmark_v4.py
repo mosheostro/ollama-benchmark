@@ -1185,6 +1185,10 @@ CODE_FENCE_LINE = re.compile(
 )
 
 
+# A LaTeX box around the final answer.
+BOXED_ANSWER = re.compile(r"\\boxed\{([^{}]*)\}")
+
+
 def normalize_exact_answer(text: str) -> str:
     text = CODE_FENCE_LINE.sub("", text)
 
@@ -1226,6 +1230,17 @@ def evaluate_exact_answer(response: str, rule: dict) -> dict:
             functional_correctness="PASS",
             format_compliance="MINOR_VIOLATION",
             reason="The last line is the expected answer, after extra text.",
+            evidence=evidence,
+        )
+
+    boxed = BOXED_ANSWER.fullmatch(normalize_exact_answer(last_line))
+
+    if boxed and normalize_exact_answer(boxed[1]) == expected:
+        return build_evaluation_result(
+            judgment="MINOR_VIOLATION",
+            functional_correctness="PASS",
+            format_compliance="MINOR_VIOLATION",
+            reason="The last line is the expected answer in a LaTeX box.",
             evidence=evidence,
         )
 

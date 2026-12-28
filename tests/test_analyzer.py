@@ -22,6 +22,8 @@ DIAGNOSTIC_RUNS = analyzer.DATA_DIR / "diagnostic_runs"
 SLEEP_RUN = DIAGNOSTIC_RUNS / "benchmark_v4_20261228_115905.json"
 SECOND_CLIENT_RUN = DIAGNOSTIC_RUNS / "benchmark_v4_20261228_182507.json"
 
+PILOT_RUN = analyzer.RESULTS_DIR / "benchmark_v4_20261228_202105.json"
+
 CONFIG = analyzer.normalize_evaluation_config(
     analyzer.load_json(analyzer.CONFIG_PATH)
 )
@@ -36,6 +38,14 @@ def load_diagnostic_run(path):
 def judge(question_id, answer):
     rule = CONFIG["questions"][question_id]
     return analyzer.evaluate_response(answer, rule)["judgment"]
+
+
+def pilot_answer(model, question_id):
+    return next(
+        record["answer"]
+        for record in analyzer.load_json(PILOT_RUN)["results"]
+        if record["model"] == model and record["question_id"] == question_id
+    )
 
 
 def make_record(answer, question_id="Q02", number=1, **fields):
@@ -1307,6 +1317,22 @@ class ExactAnswerTest(unittest.TestCase):
             "MINOR_VIOLATION", "1485",
             "240 * 1.35 = 324\n1485", "Answer:\n\n**1485**.\n",
             "Answer:\n```\n1485\n```",
+        )
+
+    def test_boxed_answer(self):
+        self.check(
+            "MINOR_VIOLATION", "1485",
+            pilot_answer("lfm2.5:8b", "H01"),
+            "\\boxed{1485}", "**\\boxed{ 1485 }**.", "Steps\n\\boxed{1485}\n",
+        )
+        self.check(
+            "MINOR_VIOLATION", "9.09,9.101,9.11,9.9",
+            pilot_answer("deepseek-r1:8b", "H12"),
+        )
+        self.check(
+            "FAIL", "0",
+            pilot_answer("lfm2.5:8b", "H11"),
+            "\\boxed{3}", "0 is tempting.\n\\boxed{3}", "\\boxed{}",
         )
 
     def test_everything_else_fails(self):

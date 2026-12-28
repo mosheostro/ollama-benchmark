@@ -278,7 +278,8 @@ rather than treating an irrelevant dimension as PASS.
     lines, outer whitespace, one final period, case, and spaces around
     commas.
 -   Equal is `PASS`. Extra text is `MINOR_VIOLATION` when the last non-empty
-    line alone equals the expected answer. Anything else is `FAIL`, also a
+    line alone equals the expected answer, or when that line is the expected
+    answer in a LaTeX box, `\boxed{1485}`. Anything else is `FAIL`, also a
     right value in another form, for example `1,485` or `45 days`.
 
 `json_equals` compares the answer with one `expected` object:
