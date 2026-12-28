@@ -270,6 +270,25 @@ rather than treating an irrelevant dimension as PASS.
 -   Concept groups: words inside a group are alternatives. All groups found
     is `PASS`, none is `FAIL`, some is `MANUAL_REVIEW`.
 
+### Exact evaluators
+
+`exact_answer` compares the answer with one `expected` string:
+
+-   Ignored: reasoning, markdown emphasis and inline code marks, code fence
+    lines, outer whitespace, one final period, case, and spaces around
+    commas.
+-   Equal is `PASS`. Extra text is `MINOR_VIOLATION` when the last non-empty
+    line alone equals the expected answer. Anything else is `FAIL`, also a
+    right value in another form, for example `1,485` or `45 days`.
+
+`json_equals` compares the answer with one `expected` object:
+
+-   Keys, values and types must be equal; key order does not matter. `73`
+    equals `73.0`, but not `"73"`. `true` is not a number.
+-   Only the JSON is `PASS`. The right object in a code fence or with extra
+    text is `MINOR_VIOLATION`; with several objects the last one counts.
+    Anything else is `FAIL`.
+
 ### Required evaluator behavior for current questions
 
   -----------------------------------------------------------------------

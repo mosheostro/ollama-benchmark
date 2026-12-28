@@ -1219,5 +1219,147 @@ class DiagnosticRunsTest(unittest.TestCase):
             self.assertEqual(0, metrics["reliability"][model]["suspended"])
 
 
+class ExactAnswerTest(unittest.TestCase):
+
+    def check(self, judgment, expected, *answers):
+        rule = {"type": "exact_answer", "expected": expected}
+        for answer in answers:
+            with self.subTest(expected=expected, answer=answer):
+                result = analyzer.evaluate_response(answer, rule)
+                self.assertEqual(judgment, result["judgment"])
+                self.assertTrue(result["reason"])
+                self.assertTrue(result["evidence"])
+
+    def test_match(self):
+        self.check(
+            "PASS", "1485",
+            "1485", " 1485\n", "1485.", "**1485**", "**1485.**", "**1485**.",
+            "_1485_", "`1485`", "```\n1485\n```", "```text\n1485\n```",
+            "```1485```", "<think>9 or 10?</think>\n1485",
+        )
+        self.check("PASS", "NO", "no", "No.", "__NO__")
+        self.check("PASS", "NOT_STATED", "NOT_STATED", "_NOT_STATED_")
+        self.check(
+            "PASS", "A,C,D,B,E",
+            "A, C, D, B, E", "a ,c,d,b,e", "**A**, **C**, D, B, E.",
+        )
+        self.check("PASS", "9.09,9.9", "9.09, 9.9", "9.09, 9.9.")
+        self.check("PASS", "Thursday 20:00", "thursday 20:00")
+
+    def test_extra_text_before_the_answer(self):
+        self.check(
+            "MINOR_VIOLATION", "1485",
+            "240 * 1.35 = 324\n1485", "Answer:\n\n**1485**.\n",
+            "Answer:\n```\n1485\n```",
+        )
+
+    def test_everything_else_fails(self):
+        self.check(
+            "FAIL", "1485",
+            "1486", "14850", "The answer is 1485.", "1485\nThat is all.",
+            "1485..", "14 85", "14*8*5", "-1485", "1485.0", "<think>1485",
+            "```\n```",
+        )
+        self.check("FAIL", "NOT_STATED", "NOT STATED", "14", "NOTSTATED")
+        self.check("FAIL", "A,C,D,B,E", "A C D B E", "A,C,D,E,B", "ACDBE")
+        self.check("FAIL", "1 1 2 3", "1 1 3 3", "1123", "1\n1\n2\n3")
+
+    def test_dimensions(self):
+        rule = {"type": "exact_answer", "expected": "45"}
+        for answer, functional, form in (
+            ("45", "PASS", "PASS"),
+            ("Half of 90:\n45", "PASS", "MINOR_VIOLATION"),
+            ("90", "FAIL", "NOT_APPLICABLE"),
+        ):
+            with self.subTest(answer=answer):
+                result = analyzer.evaluate_response(answer, rule)
+                self.assertEqual(functional, result["functional_correctness"])
+                self.assertEqual(form, result["format_compliance"])
+                self.assertEqual(
+                    "NOT_APPLICABLE", result["instruction_following"]
+                )
+
+
+class JsonEqualsTest(unittest.TestCase):
+
+    RIGHT = '{"customer": "Dana Levi", "active_orders": 2, "total": 73}'
+    WRONG = RIGHT.replace("73", "133")
+
+    def check(self, judgment, *answers):
+        rule = {
+            "type": "json_equals",
+            "expected": {
+                "customer": "Dana Levi", "active_orders": 2, "total": 73.0,
+            },
+        }
+        for answer in answers:
+            with self.subTest(answer=answer[:80]):
+                result = analyzer.evaluate_response(answer, rule)
+                self.assertEqual(judgment, result["judgment"])
+                self.assertTrue(result["reason"])
+                self.assertTrue(result["evidence"])
+
+    def test_equal(self):
+        self.check(
+            "PASS",
+            self.RIGHT, f"\n{self.RIGHT}\n", f"<think>x</think>{self.RIGHT}",
+            '{"total":73.00,"active_orders":2.0,"customer":"Dana Levi"}',
+        )
+
+    def test_fence_or_extra_text(self):
+        self.check(
+            "MINOR_VIOLATION",
+            f"```json\n{self.RIGHT}\n```", f"Here it is {{x}}: {self.RIGHT}",
+            f"{self.RIGHT}\nOrder 2 is ignored [1].",
+            f"First try: {self.WRONG}\nCorrected: {self.RIGHT}",
+        )
+
+    def test_not_equal(self):
+        self.check(
+            "FAIL",
+            self.WRONG,
+            self.RIGHT.replace("73", '"73"'),
+            self.RIGHT.replace("Dana Levi", "dana levi"),
+            self.RIGHT.replace("}", ', "note": ""}'),
+            '{"customer": "Dana Levi", "active_orders": 2}',
+            f"[{self.RIGHT}]", f"```json\n[{self.RIGHT}]\n```",
+            f'{{"data": {self.RIGHT}}}',
+            f"{self.RIGHT}\nNo, this: {self.WRONG}",
+            self.RIGHT.replace('"', "'"), "73", "null", "no JSON",
+            "[" * 100_000, '{"a":' * 5_000,
+        )
+
+    def test_true_is_not_a_number(self):
+        rule = {"type": "json_equals", "expected": {"a": 1, "b": [True, 2]}}
+        for answer, judgment in (
+            ('{"a": 1.0, "b": [true, 2]}', "PASS"),
+            ('{"a": true, "b": [true, 2]}', "FAIL"),
+            ('{"a": 1, "b": [1, 2]}', "FAIL"),
+            ('{"a": 1, "b": [true]}', "FAIL"),
+        ):
+            with self.subTest(answer=answer):
+                self.assertEqual(
+                    judgment,
+                    analyzer.evaluate_response(answer, rule)["judgment"],
+                )
+
+
+class ExactRuleConfigTest(unittest.TestCase):
+
+    def test_expected_is_validated(self):
+        for kind, expected in (
+            ("exact_answer", None), ("exact_answer", " "),
+            ("exact_answer", 45), ("json_equals", None),
+            ("json_equals", '{"a": 1}'), ("json_equals", {}),
+        ):
+            with self.subTest(kind=kind, expected=expected):
+                with self.assertRaisesRegex(ValueError, "H01.*expected"):
+                    analyzer.normalize_evaluation_config({
+                        "questions": {
+                            "H01": {"type": kind, "expected": expected}
+                        }
+                    })
+
+
 if __name__ == "__main__":
     unittest.main()

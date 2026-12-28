@@ -1176,6 +1176,158 @@ def evaluate_python_function(response: str, rule: dict) -> dict:
     )
 
 
+MARKDOWN_EMPHASIS = re.compile(
+    r"(?<!\w)(\*{1,3}|_{1,3}|`+)(?=\S)(.+?)(?<=\S)\1(?!\w)"
+)
+
+CODE_FENCE_LINE = re.compile(r"^\s*```[\w+-]*\s*$", re.MULTILINE)
+
+
+def normalize_exact_answer(text: str) -> str:
+    text = MARKDOWN_EMPHASIS.sub(r"\2", CODE_FENCE_LINE.sub("", text))
+    text = text.strip().removesuffix(".").rstrip()
+    return re.sub(r"[^\S\n]*,[^\S\n]*", ",", text).casefold()
+
+
+def evaluate_exact_answer(response: str, rule: dict) -> dict:
+    answer, _ = split_reasoning(response)
+    expected = normalize_exact_answer(rule["expected"])
+
+    lines = [
+        line for line in CODE_FENCE_LINE.sub("", answer).splitlines()
+        if line.strip()
+    ]
+    last_line = lines[-1] if lines else ""
+
+    evidence = [
+        f"Expected: {rule['expected']}",
+        f"Last line of the answer: {last_line.strip()[:200]}",
+    ]
+
+    if normalize_exact_answer(answer) == expected:
+        return build_evaluation_result(
+            judgment="PASS",
+            functional_correctness="PASS",
+            format_compliance="PASS",
+            reason="The answer is exactly the expected answer.",
+            evidence=evidence,
+        )
+
+    if normalize_exact_answer(last_line) == expected:
+        return build_evaluation_result(
+            judgment="MINOR_VIOLATION",
+            functional_correctness="PASS",
+            format_compliance="MINOR_VIOLATION",
+            reason="The last line is the expected answer, after extra text.",
+            evidence=evidence,
+        )
+
+    return build_evaluation_result(
+        judgment="FAIL",
+        functional_correctness="FAIL",
+        reason="The answer is not the expected answer.",
+        evidence=evidence,
+    )
+
+
+def json_values_equal(actual, expected) -> bool:
+    """Compare with types: 73 equals 73.0, but not "73" or true."""
+
+    if isinstance(expected, dict):
+        return (
+            isinstance(actual, dict)
+            and actual.keys() == expected.keys()
+            and all(
+                json_values_equal(actual[key], expected[key])
+                for key in expected
+            )
+        )
+
+    if isinstance(expected, list):
+        return (
+            isinstance(actual, list)
+            and len(actual) == len(expected)
+            and all(map(json_values_equal, actual, expected))
+        )
+
+    if isinstance(actual, bool) or isinstance(expected, bool):
+        return actual is expected
+
+    return actual == expected
+
+
+def find_last_json_object(text: str) -> dict | None:
+    """Return the last complete JSON object that is not part of another value."""
+
+    decoder = json.JSONDecoder()
+    found = None
+    position = 0
+
+    while match := re.compile(r"[{\[]").search(text, position):
+        try:
+            value, position = decoder.raw_decode(text, match.start())
+
+        except ValueError:
+            position = match.end()
+            continue
+
+        # Nested too deeply to be an answer.
+        except RecursionError:
+            break
+
+        if isinstance(value, dict):
+            found = value
+
+    return found
+
+
+def evaluate_json_equals(response: str, rule: dict) -> dict:
+    answer, _ = split_reasoning(response)
+    expected = rule["expected"]
+
+    evidence = [
+        f"Expected: {json.dumps(expected, ensure_ascii=False)}",
+        f"Answer: {answer.strip()[:200]}",
+    ]
+
+    try:
+        value = json.loads(answer)
+        only_json = True
+
+    except (ValueError, RecursionError):
+        value = find_last_json_object(answer)
+        only_json = False
+
+    if not json_values_equal(value, expected):
+        return build_evaluation_result(
+            judgment="FAIL",
+            functional_correctness="FAIL",
+            reason=(
+                "No JSON object was found."
+                if value is None
+                else "The JSON is not equal to the expected object."
+            ),
+            evidence=evidence,
+        )
+
+    if not only_json:
+        return build_evaluation_result(
+            judgment="MINOR_VIOLATION",
+            functional_correctness="PASS",
+            format_compliance="MINOR_VIOLATION",
+            reason="The JSON is correct, but has a code fence or extra text.",
+            evidence=evidence,
+        )
+
+    return build_evaluation_result(
+        judgment="PASS",
+        functional_correctness="PASS",
+        format_compliance="PASS",
+        reason="The JSON is equal to the expected object.",
+        evidence=evidence,
+    )
+
+
 def evaluate_response(response: str, rule: dict) -> dict:
     if not isinstance(response, str):
         return build_evaluation_result(
@@ -1207,6 +1359,8 @@ def evaluate_response(response: str, rule: dict) -> dict:
         "exact_word_count": evaluate_exact_word_count,
         "uncertainty": evaluate_uncertainty,
         "python_function": evaluate_python_function,
+        "exact_answer": evaluate_exact_answer,
+        "json_equals": evaluate_json_equals,
     }
 
     evaluator = evaluators.get(evaluation_type)
@@ -2790,6 +2944,30 @@ def normalize_evaluation_config(config: dict) -> dict:
                         f"{question_id}: allow_code_fences "
                         "must be a boolean"
                     )
+
+        # ----------------------------------------------------
+        # EXACT ANSWER
+        # ----------------------------------------------------
+        elif evaluator_type == "exact_answer":
+
+            expected = rule.get("expected")
+
+            if not isinstance(expected, str) or not expected.strip():
+                raise ValueError(
+                    f"{question_id}: expected must be a non-empty string"
+                )
+
+        # ----------------------------------------------------
+        # JSON EQUALS
+        # ----------------------------------------------------
+        elif evaluator_type == "json_equals":
+
+            expected = rule.get("expected")
+
+            if not isinstance(expected, dict) or not expected:
+                raise ValueError(
+                    f"{question_id}: expected must be a non-empty object"
+                )
 
         else:
             raise ValueError(
