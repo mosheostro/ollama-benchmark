@@ -364,6 +364,11 @@ rather than treating an irrelevant dimension as PASS.
   H05                                 `json_equals`.
   -----------------------------------------------------------------------
 
+The text of H02 changed after the pilot run
+`benchmark_v4_20261228_202105.json`: the counted text is now in quotes. The
+expected answer is still 13, but H02 results from before and after this
+change are not comparable. Every raw file records the question text it used.
+
 ### Known limits of lexical scoring
 
 These cases are accepted and are not treated as defects:

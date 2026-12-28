@@ -1549,6 +1549,23 @@ class HardQuestionsTest(unittest.TestCase):
         ),
     }
 
+    def test_counted_text_is_quoted(self):
+        config = analyzer.load_json(
+            analyzer.DATA_DIR / "benchmark_config.json"
+        )
+        question = next(
+            q["question"] for q in config["questions"] if q["id"] == "H02"
+        )
+        self.assertEqual(
+            'How many times does the letter r appear in the text "the '
+            'reranker router returned three retrieval errors"? '
+            'Reply with only the number.',
+            question,
+        )
+        self.assertEqual("PASS", judge(
+            "H02", str(question.split('"')[1].count("r"))
+        ))
+
     def test_right_and_wrong_answers(self):
         for question_id, (right, wrong) in self.ANSWERS.items():
             for expected, answers in (("PASS", right), ("FAIL", wrong)):

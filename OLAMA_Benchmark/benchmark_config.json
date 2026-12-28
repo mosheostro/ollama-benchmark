@@ -80,7 +80,7 @@
     {
       "id": "H02",
       "category": "character_counting",
-      "question": "How many times does the letter r appear in this text: the reranker router returned three retrieval errors. Reply with only the number."
+      "question": "How many times does the letter r appear in the text \"the reranker router returned three retrieval errors\"? Reply with only the number."
     },
     {
       "id": "H03",
