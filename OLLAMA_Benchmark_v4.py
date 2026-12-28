@@ -1345,8 +1345,6 @@ def run_benchmark(
                     "during this request."
                 )
 
-            result["placement"] = get_placement(ps_client, model)
-
             run["execution_summary"] = build_execution_summary(
                 results,
                 len(results),
@@ -1364,6 +1362,10 @@ def run_benchmark(
                         f"\nWARNING: result not saved yet: "
                         f"{sanitize_error_message(error)}"
                     )
+
+            # After saving: a hanging server must not delay the answer.
+            # The next save, at the latest the final one, adds the placement.
+            result["placement"] = get_placement(ps_client, model)
 
             print("\nAfter request:")
 

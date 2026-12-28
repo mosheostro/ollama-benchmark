@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from ollama import ChatResponse, Message, ProcessResponse
@@ -72,8 +73,15 @@ class RunnerTest(unittest.TestCase):
     def run_main(self, client, config=None, stdout=None):
         """Run main() in a temporary folder and return the saved run."""
 
+        def create_client(host, timeout):
+            # Only the client with the long timeout may be used for chat.
+            if timeout == runner.PS_TIMEOUT:
+                return SimpleNamespace(ps=client.ps)
+
+            return SimpleNamespace(chat=client.chat)
+
         with tempfile.TemporaryDirectory() as folder:
-            folder = Path(folder)
+            folder = self.folder = Path(folder)
             config_file = folder / "config.json"
             config_file.write_text(
                 json.dumps(config or make_config()), encoding="utf-8"
@@ -83,7 +91,7 @@ class RunnerTest(unittest.TestCase):
                 mock.patch.object(runner, "CONFIG_FILE", config_file),
                 mock.patch.object(runner, "RESULTS_DIR", folder),
                 mock.patch.object(
-                    runner, "Client", return_value=client
+                    runner, "Client", side_effect=create_client
                 ) as self.client_class,
                 mock.patch.object(
                     runner, "get_ollama_executable", return_value=Path("o")
@@ -218,6 +226,36 @@ class AnswerRecordTest(RunnerTest):
         self.assertEqual("completed", run["run_status"])
         self.assertEqual(answer, run["results"][0]["answer"])
         self.assertIsNone(run["results"][0]["error"])
+
+    def test_failing_console_does_not_change_the_status(self):
+
+        class BrokenConsole(io.StringIO):
+            def write(self, text):
+                if "Paris" in text:
+                    raise OSError("console closed")
+                return super().write(text)
+
+        run = self.run_main(FakeClient(), stdout=BrokenConsole())
+
+        self.assertEqual("success", run["results"][0]["status"])
+        self.assertEqual("Paris", run["results"][0]["answer"])
+        self.assertIsNone(run["results"][0]["error"])
+
+    def test_answer_is_on_disk_before_placement_is_read(self):
+        client = FakeClient()
+        ps = client.ps
+        saved = []
+
+        def observed_ps():
+            path, = self.folder.glob("benchmark_v4_*.json")
+            run = json.loads(path.read_text(encoding="utf-8"))
+            saved.append(self.statuses(run).count("success"))
+            return ps()
+
+        client.ps = observed_ps
+        self.run_main(client)
+
+        self.assertEqual([1, 2, 3, 4], saved)
 
     def test_missing_done_reason_is_unknown(self):
         run = self.run_main(FakeClient(

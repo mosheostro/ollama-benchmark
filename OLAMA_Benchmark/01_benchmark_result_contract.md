@@ -481,6 +481,7 @@ host as the request:
     `size_bytes`, a part of the model runs on the CPU.
 -   `context_length`: context window that Ollama really allocated.
 
+The answer is saved before the placement is read; the next save adds it.
 `placement` is `null` when the API call fails or the model is not listed.
 This never changes the request status.
 
