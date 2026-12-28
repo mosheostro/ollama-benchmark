@@ -20,6 +20,8 @@ benchmark file, or silently combine multiple runs.
     line, or `--latest`. Without either, the analyzer stops.
 -   `--latest` takes the newest run by the timestamp in the file name, not
     by modification time, and skips runs with `run_status = "running"`.
+    It looks only in `benchmark_results/`, not in `diagnostic_runs/`, which
+    holds runs with a known measurement problem.
 -   An explicitly named `running` file is analyzed with a warning, because
     a killed run keeps that status.
 -   Input must have a `schema_version` and a `benchmark_version` of `4.0`

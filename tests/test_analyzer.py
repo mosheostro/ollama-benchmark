@@ -17,9 +17,19 @@ import analyze_benchmark_v4 as analyzer  # noqa: E402
 import rescore  # noqa: E402
 
 
+DIAGNOSTIC_RUNS = analyzer.DATA_DIR / "diagnostic_runs"
+SLEEP_RUN = DIAGNOSTIC_RUNS / "benchmark_v4_20261228_115905.json"
+SECOND_CLIENT_RUN = DIAGNOSTIC_RUNS / "benchmark_v4_20261228_182507.json"
+
 CONFIG = analyzer.normalize_evaluation_config(
     analyzer.load_json(analyzer.CONFIG_PATH)
 )
+
+
+def load_diagnostic_run(path):
+    benchmark = analyzer.load_json(path)
+    analyzer.mark_suspended_requests(benchmark)
+    return benchmark
 
 
 def judge(question_id, answer):
@@ -1064,6 +1074,36 @@ class SuspensionTest(unittest.TestCase):
 
         table = printed(analyzer.print_judgment_table, summary, {}, {})
         self.assertRegex(table, r"WARNING: m: 1 request.* suspended")
+
+
+class DiagnosticRunsTest(unittest.TestCase):
+
+    def test_latest_does_not_pick_diagnostic_runs(self):
+        for path in (SLEEP_RUN, SECOND_CLIENT_RUN):
+            self.assertTrue(path.is_file())
+            self.assertNotEqual(
+                path.name, analyzer.find_latest_benchmark().name
+            )
+
+    def test_sleep_run_is_recognised(self):
+        benchmark = load_diagnostic_run(SLEEP_RUN)
+        metrics = analyzer.calculate_analysis_metrics(benchmark)
+
+        self.assertEqual(
+            2, metrics["reliability"]["qwen3.5:9b"]["suspended"]
+        )
+        for model in benchmark["models"]:
+            overhead = metrics["performance"][model]["client_overhead"]
+            self.assertGreater(overhead["median_seconds"], 2)
+
+    def test_second_client_run_has_no_overhead_or_suspension(self):
+        benchmark = load_diagnostic_run(SECOND_CLIENT_RUN)
+        metrics = analyzer.calculate_analysis_metrics(benchmark)
+
+        for model in benchmark["models"]:
+            overhead = metrics["performance"][model]["client_overhead"]
+            self.assertLess(overhead["median_seconds"], 0.01)
+            self.assertEqual(0, metrics["reliability"][model]["suspended"])
 
 
 if __name__ == "__main__":
