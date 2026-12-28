@@ -79,6 +79,11 @@ SCHEMA_VERSION = "4.1"
 DEFAULT_HOST = "http://127.0.0.1:11434"
 DEFAULT_TIMEOUT = 300
 DEFAULT_NUM_CTX = 8192
+
+# The default of Ollama is unlimited: a model that never stops thinking
+# would then end in a timeout and lose its metrics.
+DEFAULT_NUM_PREDICT = 7000
+
 PS_TIMEOUT = 15
 DEFAULT_REPETITIONS = 3
 
@@ -243,6 +248,18 @@ def validate_config(config):
         or num_ctx <= 0
     ):
         raise ValueError("'num_ctx' must be a positive integer.")
+
+    num_predict = benchmark.get("num_predict", DEFAULT_NUM_PREDICT)
+
+    if (
+        isinstance(num_predict, bool)
+        or not isinstance(num_predict, int)
+        or not 0 < num_predict < num_ctx
+    ):
+        raise ValueError(
+            f"'num_predict' ({num_predict}) must be a positive integer "
+            f"smaller than 'num_ctx' ({num_ctx})."
+        )
 
     repetitions = benchmark.get("repetitions", DEFAULT_REPETITIONS)
 
@@ -831,6 +848,7 @@ def ask_model(
     question,
     temperature,
     num_ctx,
+    num_predict,
     keep_alive,
     retain_thinking=False,
 ):
@@ -850,6 +868,7 @@ def ask_model(
         options={
             "temperature": temperature,
             "num_ctx": num_ctx,
+            "num_predict": num_predict,
         },
         keep_alive=keep_alive,
     )
@@ -1157,6 +1176,10 @@ def create_run_structure(
                 "num_ctx",
                 DEFAULT_NUM_CTX,
             ),
+            "num_predict": benchmark_config.get(
+                "num_predict",
+                DEFAULT_NUM_PREDICT,
+            ),
             "repetitions": repetitions,
             "keep_alive": benchmark_config.get(
                 "keep_alive",
@@ -1248,6 +1271,7 @@ def run_benchmark(
                     question=result["question"],
                     temperature=result["temperature"],
                     num_ctx=run["configuration"]["num_ctx"],
+                    num_predict=run["configuration"]["num_predict"],
                     keep_alive=keep_alive,
                     retain_thinking=retain_thinking,
                 )
@@ -1541,6 +1565,7 @@ def main():
     print(f"Repetitions: {run['configuration']['repetitions']}")
     print(f"Temperature: {temperature}")
     print(f"Context: {run['configuration']['num_ctx']} tokens")
+    print(f"Output limit: {run['configuration']['num_predict']} tokens")
     print(f"Timeout: {timeout} seconds")
     print(f"Keep alive: {keep_alive}")
     print(f"Save after request: {save_after_request}")

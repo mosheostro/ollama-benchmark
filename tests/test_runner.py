@@ -236,14 +236,18 @@ class AnswerRecordTest(RunnerTest):
 class ContextTest(RunnerTest):
 
     def test_num_ctx_is_sent_and_recorded(self):
-        for settings, expected in (({}, 8192), ({"num_ctx": 4096}, 4096)):
+        for settings, expected in (({}, 8192), ({"num_ctx": 9000}, 9000)):
             with self.subTest(settings=settings):
                 client = FakeClient()
                 run = self.run_main(client, make_config(**settings))
 
                 self.assertEqual(expected, run["configuration"]["num_ctx"])
                 self.assertEqual(
-                    [{"temperature": 0, "num_ctx": expected}] * 4,
+                    [{
+                        "temperature": 0,
+                        "num_ctx": expected,
+                        "num_predict": 7000,
+                    }] * 4,
                     [request["options"] for request in client.requests],
                 )
 
@@ -273,6 +277,7 @@ class ContextTest(RunnerTest):
         benchmark = runner.load_config()["benchmark"]
 
         self.assertEqual(8192, benchmark["num_ctx"])
+        self.assertEqual(7000, benchmark["num_predict"])
         self.assertEqual(3, benchmark["repetitions"])
         self.assertEqual(300, benchmark["request_timeout_seconds"])
 
@@ -453,6 +458,52 @@ class PlacementTest(RunnerTest):
         self.assertEqual(
             ["success", "pending", "pending", "pending"], self.statuses(run)
         )
+
+
+class OutputLimitTest(RunnerTest):
+
+    def test_num_predict_is_sent_and_recorded(self):
+        for settings, expected in (({}, 7000), ({"num_predict": 50}, 50)):
+            with self.subTest(settings=settings):
+                client = FakeClient()
+                run = self.run_main(client, make_config(**settings))
+
+                self.assertEqual(expected, run["configuration"]["num_predict"])
+                self.assertEqual(
+                    [expected] * 4,
+                    [r["options"]["num_predict"] for r in client.requests],
+                )
+
+    def test_invalid_num_predict_is_rejected(self):
+        for value in (0, -1, 7000.0, "7000", True, None, 8192, 9000):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "num_predict"):
+                    runner.validate_config(make_config(num_predict=value))
+
+        with self.assertRaisesRegex(ValueError, "num_predict"):
+            runner.validate_config(make_config(num_ctx=4096))
+
+        runner.validate_config(make_config(num_ctx=4096, num_predict=4095))
+
+    def test_capped_answers_are_not_evaluated(self):
+        run = self.run_main(FakeClient(
+            make_response(answer="Paris", done_reason="length"),
+            make_response(answer="", done_reason="length"),
+        ))
+        config = analyzer.normalize_evaluation_config(
+            analyzer.load_json(analyzer.CONFIG_PATH)
+        )
+        evaluations, _ = analyzer.evaluate_quality(run, config)
+
+        self.assertEqual("length", run["results"][0]["done_reason"])
+        self.assertEqual(
+            ["success", "empty_response"], self.statuses(run)[:2]
+        )
+        for evaluation in evaluations[:2]:
+            self.assertEqual(
+                "length_limit_reached", evaluation["completion_status"]
+            )
+            self.assertEqual("not_evaluated", evaluation["evaluation_status"])
 
 
 class RepetitionTest(RunnerTest):

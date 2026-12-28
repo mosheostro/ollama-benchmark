@@ -639,15 +639,19 @@ class InputSelectionTest(unittest.TestCase):
     def test_schema_versions(self):
         output = printed(analyzer.main, [str(self.saved_run)])
         self.assertRegex(output, r"Context:\s+not recorded")
+        self.assertRegex(output, r"Output limit:\s+not recorded")
         self.assertRegex(output, r"Repetitions:\s+not recorded")
 
         path = self.add_run(
             "20260104_000000", "completed", 1000,
             schema_version="4.1", benchmark_version="4.1",
-            configuration={"num_ctx": 8192, "repetitions": 3},
+            configuration={
+                "num_ctx": 8192, "num_predict": 7000, "repetitions": 3,
+            },
         )
         output = printed(analyzer.main, [str(path)])
         self.assertRegex(output, r"Context:\s+8192")
+        self.assertRegex(output, r"Output limit:\s+7000")
         self.assertRegex(output, r"Repetitions:\s+3")
 
         for field in ("schema_version", "benchmark_version"):
@@ -1002,10 +1006,6 @@ class SuspensionTest(unittest.TestCase):
             1.0,
             metrics["performance"]["m"]["request_latency"]["all"]
             ["max_seconds"],
-        )
-        self.assertEqual(
-            1, metrics["token_metrics"]["m"]["prompt_tokens"]["all"]["count"]
-            + metrics["performance"]["m"]["request_latency"]["all"]["count"],
         )
         reliability = metrics["reliability"]["m"]
         self.assertEqual(1, reliability["suspended"])

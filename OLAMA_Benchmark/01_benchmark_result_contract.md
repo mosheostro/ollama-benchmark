@@ -140,6 +140,12 @@ Recommended fields:
   `num_ctx`                          integer                 Context window in tokens,
                                                              sent with every request.
 
+  `num_predict`                      integer                 Most tokens a model may
+                                                             generate, thinking
+                                                             included. Smaller than
+                                                             `num_ctx`. Sent with every
+                                                             request.
+
   `repetitions`                      integer                 How often each model gets
                                                              each question.
 
@@ -405,7 +411,8 @@ not collapse these two dimensions.
 ### Completion semantics
 
 -   `completed`: Ollama reports normal stop (`done_reason = "stop"`).
--   `length_limit_reached`: Ollama reports `done_reason = "length"`.
+-   `length_limit_reached`: Ollama reports `done_reason = "length"`, because
+    `num_predict` or the context window was used up.
 -   `unknown`: a response was received but the reason is missing or not
     recognized.
 -   `not_returned`: no response metadata was received, for example after
@@ -537,7 +544,9 @@ run configuration. Never use thinking text to score answer quality.
 ## 14. Contract invariants
 
 1.  `schema_version` must equal `4.1`. Files with `4.0` have no `num_ctx`,
-    `placement` or `repetition` and stay readable.
+    `placement` or `repetition` and stay readable. The first `4.1` files
+    have no `num_predict`, `wall_time_seconds` or
+    `interrupted_by_suspension` and stay readable too.
 2.  Every request has a unique `request_id` within `run_id`.
 3.  `status` and `completion_status` are independent.
 4.  Empty answers are represented as `""`, not `null`.

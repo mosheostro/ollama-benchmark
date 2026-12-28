@@ -3235,6 +3235,7 @@ def main(arguments: list[str] | None = None) -> None:
     print(f"Temperature:  {benchmark['temperature']}")
     configuration = benchmark.get("configuration", {})
     print(f"Context:      {configuration.get('num_ctx', 'not recorded')}")
+    print(f"Output limit: {configuration.get('num_predict', 'not recorded')}")
     print(f"Questions:    {benchmark['questions_count']}")
     print(f"Repetitions:  {configuration.get('repetitions', 'not recorded')}")
     print(f"Models:       {', '.join(benchmark['models'])}")
