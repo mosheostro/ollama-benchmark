@@ -2,7 +2,7 @@
 
 **Status:** Proposed baseline for implementation\
 **Applies to:** `OLLAMA_Benchmark_v4.py` → raw benchmark JSON\
-**Schema version:** `4.0`
+**Schema version:** `4.1`
 
 ## 1. Purpose and ownership
 
@@ -27,10 +27,11 @@ suffix.
 
 ``` json
 {
-  "schema_version": "4.0",
-  "benchmark_version": "4.0",
-  "run_id": "benchmark_v4_20261225_220000",
+  "schema_version": "4.1",
+  "benchmark_version": "4.1",
+  "run_id": "970cf4a3-4552-44bd-bfee-2b9e6d334b35",
   "run_status": "running",
+  "run_error": null,
   "started_at": "2026-12-25T22:00:00",
   "finished_at": null,
   "interrupted": false,
@@ -55,7 +56,7 @@ suffix.
 
   `benchmark_version`   string                              Yes Benchmark
                                                                 application
-                                                                version; `4.0`.
+                                                                version; `4.1`.
 
   `run_id`              string                              Yes Unique identifier
                                                                 for this run.
@@ -64,6 +65,11 @@ suffix.
                                                                 `completed`,
                                                                 `interrupted`, or
                                                                 `failed`.
+
+  `run_error`           object/null                         Yes Structured error of
+                                                                a `failed` run
+                                                                (section 10), or
+                                                                null.
 
   `started_at`          string                              Yes ISO 8601 start
                                                                 timestamp.
@@ -84,9 +90,10 @@ suffix.
                                                                 for this run, in
                                                                 execution order.
 
-  `questions_count`     integer                             Yes Number of
+  `questions_count`     integer                             Yes Number of distinct
                                                                 configured
-                                                                questions.
+                                                                questions, without
+                                                                repetitions.
 
   `configuration`       object                              Yes Effective
                                                                 execution
@@ -107,13 +114,17 @@ suffix.
                                                                 information.
 
   `results`             array\[object\]                     Yes One record per
-                                                                attempted request.
+                                                                planned request.
   --------------------------------------------------------------------------------
 
 `run_status` is `running` while the run is in progress. On normal
 completion it becomes `completed`; after Ctrl+C it becomes
 `interrupted`; on an unrecoverable run-level failure it becomes
 `failed`.
+
+A run in which every request ended in `timeout` or `error` is also
+`failed`, with `run_error.type = "AllRequestsFailed"`. One returned
+response, even an empty one, makes the run `completed`.
 
 ## 4. Configuration object
 
@@ -126,15 +137,30 @@ Recommended fields:
   ---------------------------------- ----------------------- -----------------------
   `request_timeout_seconds`          number                  Ollama request timeout.
 
+  `num_ctx`                          integer                 Context window in tokens,
+                                                             sent with every request.
+
+  `num_predict`                      integer                 Most tokens a model may
+                                                             generate, thinking
+                                                             included. Smaller than
+                                                             `num_ctx`. Sent with every
+                                                             request.
+
+  `repetitions`                      integer                 How often each model gets
+                                                             each question.
+
   `keep_alive`                       string/number           Effective keep-alive
                                                              setting.
 
-  `delay_between_requests_seconds`   number                  Delay applied between
-                                                             requests.
+  `delay_between_requests`           number                  Delay in seconds applied
+                                                             between requests.
 
   `save_after_each_request`          boolean                 Whether each request
                                                              result is persisted
                                                              immediately.
+
+  `retain_thinking`                  boolean                 Whether the thinking text
+                                                             is stored (section 13).
 
   `models`                           array\[string\]         Effective model list.
 
@@ -145,6 +171,10 @@ Recommended fields:
                                                              excluding secrets.
   ----------------------------------------------------------------------------------
 
+The host is `ollama.host` from the config, else `OLLAMA_HOST`, else
+`http://127.0.0.1:11434`. The default is not `localhost`: on Windows every new
+connection to it first tries IPv6, which adds about 2 seconds to a request.
+
 Do not store credentials, API keys, or other secrets.
 
 ## 5. Environment object
@@ -154,19 +184,25 @@ Recommended fields:
   -------------------------------------------------------------------------
   Field                     Type                    Meaning
   ------------------------- ----------------------- -----------------------
-  `os`                      string/null             Operating system and
-                                                    version.
+  `os`                      string/null             Operating system name.
+
+  `os_version`              string/null             Operating system version.
+
+  `os_release`              string/null             Operating system release.
 
   `python_version`          string/null             Python runtime version.
 
-  `ollama_version`          string/null             Version reported by the
+  `ollama_cli_version`      string/null             Version reported by the
                                                     installed Ollama CLI.
 
-  `ollama_client_version`   string/null             Installed Python SDK
+  `ollama_sdk_version`      string/null             Installed Python SDK
                                                     version.
 
   `hostname`                string/null             Machine hostname, if
                                                     collected.
+
+  `ollama_host`             string/null             Endpoint host, excluding
+                                                    secrets.
   -------------------------------------------------------------------------
 
 If a value cannot be collected, use `null`. An unavailable environment
@@ -186,11 +222,11 @@ Recommended structure:
   "memory": {
     "total_bytes": null
   },
-  "gpu": [
+  "gpus": [
     {
       "name": null,
       "vendor": null,
-      "memory_total_bytes": null
+      "memory_bytes": null
     }
   ],
   "collection_status": "partial",
@@ -203,7 +239,7 @@ Rules:
 -   Hardware collection is best-effort and must not prevent a benchmark
     run.
 -   Numeric measurements use bytes for memory.
--   GPU is an array to support machines with multiple GPUs.
+-   `gpus` is an array to support machines with multiple GPUs.
 -   `collection_status` is `complete`, `partial`, or `unavailable`.
 -   Missing values are `null`, not guessed or inferred.
 -   `collection_notes` records why a field could not be collected.
@@ -215,21 +251,26 @@ Recommended fields:
   ----------------------------------------------------------------------------------------
   Field                    Type                    Meaning
   ------------------------ ----------------------- ---------------------------------------
-  `planned_requests`       integer                 `number_of_models × questions_count`.
+  `planned`                integer                 `number_of_models × questions_count ×
+                                                   repetitions`.
 
-  `attempted_requests`     integer                 Number of request records
-                                                   created/attempted.
+  `attempted`              integer                 Requests with a terminal status:
+                                                   success, empty_response, timeout
+                                                   or error.
 
-  `success_count`          integer                 Requests with a non-empty answer.
+  `success`                integer                 Requests with a non-empty answer.
 
-  `empty_response_count`   integer                 Requests returning no answer text.
+  `empty_response`         integer                 Requests returning no answer text.
 
-  `timeout_count`          integer                 Requests classified as timeout.
+  `timeout`                integer                 Requests classified as timeout.
 
-  `error_count`            integer                 Other request errors.
+  `error`                  integer                 Other request errors.
 
-  `pending_count`          integer                 Requests left pending, if any.
+  `pending`                integer                 Requests left pending, if any.
   ----------------------------------------------------------------------------------------
+
+All records are created as `pending` before the first request, so an
+interrupted run shows what was not done.
 
 The summary is recalculated and persisted after each request and at
 finalization. Counts must be derived from `results`, not maintained as
@@ -237,15 +278,19 @@ an independent conflicting source.
 
 ## 8. Request result object
 
-Each element of `results` represents one attempted model/question pair.
+Each element of `results` represents one repetition of one question for one
+model. For every model the whole question list is sent once per repetition
+(Q01-Q10, then Q01-Q10 again), so identical prompts are not sent back to
+back.
 
 ``` json
 {
-  "request_id": "qwen3.5_9b_Q01_001",
+  "request_id": "48504083-fb44-4ce7-8d75-6f7993ea05e9",
   "question_id": "Q01",
   "category": "ambiguous_acronym",
   "model": "qwen3.5:9b",
   "question": "Explain what RAG is in one short paragraph.",
+  "repetition": 1,
   "temperature": 0,
   "inference_phase": "cold_start_candidate",
   "status": "success",
@@ -257,7 +302,10 @@ Each element of `results` represents one attempted model/question pair.
   "request_started_at": "2026-12-25T22:00:01",
   "request_finished_at": "2026-12-25T22:00:08",
   "request_latency_seconds": 7.123,
+  "wall_time_seconds": 7.124,
+  "interrupted_by_suspension": false,
   "metrics": {},
+  "placement": null,
   "model_returned": "qwen3.5:9b",
   "created_at": "2026-12-25T22:00:08Z",
   "error": null
@@ -281,6 +329,9 @@ Each element of `results` represents one attempted model/question pair.
 
   `question`                  string                  Exact prompt sent to the
                                                       model.
+
+  `repetition`                integer                 Number of the repetition,
+                                                      starting at 1.
 
   `temperature`               number                  Effective temperature for
                                                       this request.
@@ -319,8 +370,19 @@ Each element of `results` represents one attempted model/question pair.
   `request_latency_seconds`   number/null             Wall-clock request
                                                       duration.
 
+  `wall_time_seconds`         number/null             Time from start to finish
+                                                      by the system clock, also
+                                                      for failed requests; null
+                                                      when it was not sent.
+
+  `interrupted_by_suspension` boolean                 The computer slept during
+                                                      the request (section 11).
+
   `metrics`                   object                  Ollama performance
                                                       metrics.
+
+  `placement`                 object/null             Memory placement of the
+                                                      model after the request.
 
   `model_returned`            string/null             Model identifier returned
                                                       by Ollama.
@@ -349,13 +411,17 @@ not collapse these two dimensions.
 ### Completion semantics
 
 -   `completed`: Ollama reports normal stop (`done_reason = "stop"`).
--   `length_limit_reached`: Ollama reports `done_reason = "length"`.
+-   `length_limit_reached`: Ollama reports `done_reason = "length"`, because
+    `num_predict` or the context window was used up.
 -   `unknown`: a response was received but the reason is missing or not
     recognized.
 -   `not_returned`: no response metadata was received, for example after
     timeout/error.
 
 Do not infer a completion reason from answer length alone.
+
+A problem while printing an answer to the console must not change the
+status of its request.
 
 ## 9. Metrics object
 
@@ -405,17 +471,39 @@ Rules:
 -   Do not duplicate `done_reason` inside metrics; it belongs to the
     request record.
 
+### Placement object
+
+Read from the Ollama API (`/api/ps`) right after the request, with the same
+host as the request:
+
+-   `size_bytes`: total memory of the loaded model.
+-   `size_vram_bytes`: the part of it in GPU memory. If it is smaller than
+    `size_bytes`, a part of the model runs on the CPU.
+-   `context_length`: context window that Ollama really allocated.
+
+The answer is saved before the placement is read; the next save adds it.
+`placement` is `null` when the API call fails or the model is not listed.
+This never changes the request status.
+
+The runner uses the same call to warn on the console, without stopping and
+without a field in the file:
+
+-   at the start, if a model outside the config is loaded;
+-   after a request, if a different model is loaded. This can also be an
+    earlier model of the same run that still fits in memory;
+-   after a returned answer, if the requested model is no longer loaded.
+
 ## 10. Error object
 
 ``` json
 {
   "type": "ReadTimeout",
   "message": "Request timed out",
-  "stage": "ollama_chat"
+  "stage": "request"
 }
 ```
 
-`type` and `message` are required when `error` is non-null. `stage` is
+The same structure is used for `run_error`. `type` and `message` are required when `error` is non-null. `stage` is
 recommended. Do not store secrets or full environment dumps in error
 messages.
 
@@ -425,6 +513,17 @@ messages.
 -   Persist after every request when `save_after_each_request` is true.
 -   Use atomic replacement (`.tmp` then replace) to avoid partially
     written JSON.
+-   A write that is refused because the file is locked is tried again for a
+    few seconds. If saving after a request still fails, the run continues
+    with a warning, and the next save writes all results.
+-   On Windows, idle sleep is prevented during a run and allowed again at its
+    end. The display stays on, because a Modern Standby computer goes to
+    standby when its display turns off. Closing the lid, the power button and
+    a low battery can still suspend the computer.
+-   `interrupted_by_suspension` is true when `wall_time_seconds` exceeds
+    `request_timeout_seconds` by more than 60 seconds: an awake client would
+    have stopped waiting. `status` keeps what was observed, for example
+    `timeout`. A shorter suspension is not detected.
 -   On Ctrl+C, preserve completed records, mark the run `interrupted`,
     set `finished_at`, recalculate summary, and save.
 -   A run-level failure must preserve already collected records and mark
@@ -453,7 +552,10 @@ run configuration. Never use thinking text to score answer quality.
 
 ## 14. Contract invariants
 
-1.  `schema_version` must equal `4.0`.
+1.  `schema_version` must equal `4.1`. Files with `4.0` have no `num_ctx`,
+    `placement` or `repetition` and stay readable. The first `4.1` files
+    have no `num_predict`, `wall_time_seconds` or
+    `interrupted_by_suspension` and stay readable too.
 2.  Every request has a unique `request_id` within `run_id`.
 3.  `status` and `completion_status` are independent.
 4.  Empty answers are represented as `""`, not `null`.

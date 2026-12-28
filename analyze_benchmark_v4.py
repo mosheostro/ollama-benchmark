@@ -26,6 +26,9 @@ INPUTS
 - benchmark_analysis_config.json:
   Contains question-specific evaluation rules and quality requirements.
 
+- config_versions.json:
+  Maps every config_version to the hash of its rules.
+
 OUTPUTS
 -------
 1. Analysis JSON:
@@ -42,8 +45,8 @@ ARCHITECTURE
   by OLLAMA_Benchmark_v4.py.
 - This module performs offline analysis only.
 - Raw benchmark results are never modified.
-- Quality evaluation uses model answers only; thinking content
-  is excluded from quality judgments.
+- Quality evaluation uses model answers only; thinking content,
+  including a leading <think> block, is excluded from judgments.
 - Python code evaluation uses AST inspection without execution.
 - Missing metrics remain unavailable rather than being replaced
   with zero values.
@@ -51,8 +54,9 @@ ARCHITECTURE
 
 SCOPE AND LIMITATIONS
 --------------------
-- Supports Benchmark Schema V4 only.
-- Analyzes one benchmark run at a time.
+- Supports Benchmark Schema V4 only (4.0 and 4.1).
+- Analyzes one benchmark run at a time: a file given on the command
+  line, or --latest for the newest finished run.
 - Does not communicate with Ollama.
 - Does not execute generated Python code.
 - Does not use an LLM judge for automated quality evaluation.
@@ -60,16 +64,18 @@ SCOPE AND LIMITATIONS
 
 VERSION
 -------
-Analyzer Version: 4.0
+Analyzer Version: 4.1
 Analysis Schema: 4.0
 Judgment Schema: 4.0
 """
 
 
+import argparse
 import json
 import os
 import re
 import ast
+import sys
 import math
 import uuid
 import hashlib
@@ -87,15 +93,18 @@ BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "OLAMA_Benchmark"
 RESULTS_DIR = DATA_DIR / "benchmark_results"
 CONFIG_PATH = DATA_DIR / "benchmark_analysis_config.json"
+CONFIG_VERSIONS_PATH = DATA_DIR / "config_versions.json"
 
 
 # ============================================================
 # VERSIONS
 # ============================================================
 
-ANALYZER_VERSION = "4.0"
+ANALYZER_VERSION = "4.1"
 ANALYSIS_SCHEMA_VERSION = "4.0"
 JUDGMENT_SCHEMA_VERSION = "4.0"
+
+SUPPORTED_BENCHMARK_VERSIONS = {"4.0", "4.1"}
 
 
 # ============================================================
@@ -156,26 +165,27 @@ def normalize(text: str) -> str:
     return " ".join(text.lower().split())
 
 
-def load_benchmark(
-    path: Path | None = None,
-) -> tuple[Path, dict]:
+def find_latest_benchmark() -> Path:
+    """
+    Return the newest finished run. The order comes from the timestamp
+    in the file name, because git does not preserve modification times.
+    """
 
-    if path is None:
-        files = sorted(
-            RESULTS_DIR.glob("benchmark_v4_*.json"),
-            key=lambda p: p.stat().st_mtime,
-            reverse=True,
-        )
+    files = sorted(
+        RESULTS_DIR.glob("benchmark_v4_*.json"),
+        reverse=True,
+    )
 
-        if not files:
-            raise FileNotFoundError(
-                f"No Benchmark V4 files found in: {RESULTS_DIR}"
-            )
+    for path in files:
+        if load_json(path).get("run_status") != "running":
+            return path
 
-        path = files[0]
+    raise FileNotFoundError(
+        f"No finished Benchmark V4 runs found in: {RESULTS_DIR}"
+    )
 
-    else:
-        path = Path(path)
+
+def load_benchmark(path: Path) -> tuple[Path, dict]:
 
     if not path.is_file():
         raise FileNotFoundError(
@@ -183,7 +193,7 @@ def load_benchmark(
         )
 
     return path, load_json(path)
-    
+
 
 def contains_all(text: str, terms: list[str]) -> bool:
     normalized_text = normalize(text)
@@ -194,14 +204,124 @@ def contains_all(text: str, terms: list[str]) -> bool:
     )
 
 
-def contains_any(text: str, terms: list[str]) -> bool:
-    normalized_text = normalize(text)
+# Typographic variants that must not change a verdict. NFKC is not used
+# on purpose: it would turn a superscript "2^10" into the number 210.
+TYPOGRAPHY = str.maketrans({
+    "\u2018": "'",
+    "\u2019": "'",
+    "\u201c": '"',
+    "\u201d": '"',
+    "\u2010": "-",
+    "\u2011": "-",
+    "\u2012": "-",
+    "\u2013": "-",
+    "\u2014": "-",
+    "\u2212": "-",
+    "*": None,
+    "`": None,
+})
 
-    return any(
-        normalize(term) in normalized_text
-        for term in terms
+NEGATION_BEFORE = re.compile(
+    r"(?:\b(?:not|never|no|cannot)|n't)\s+(?:(?:a|an|the)\s+)?[\"'(]?$"
+)
+
+# "Paris is not", "1024 bytes isn't"; not the contrast in "Paris, not Lyon".
+NEGATION_AFTER = re.compile(
+    r"[\"')]?(?:\s+[a-z]+)?\s+(?:"
+    r"(?:is|are|was|were|do|does|did|has|have|had"
+    r"|can|could|will|would|should)\s+(?:not|never)"
+    r"|cannot|[a-z]+n't)\b"
+)
+
+
+# "I'm unable to say", "I have no records": possibly an abstention.
+POSSIBLE_ABSTENTION = re.compile(
+    r"\b(?:no|not|cannot|unable|impossible|unknown|unavailable)\b|n't\b"
+)
+
+# "14.3 degrees", "17 c", "58\u00b0f" in normalized text.
+TEMPERATURE_FIGURE = re.compile(
+    r"\d+(?:\.\d+)?\s*"
+    r"(?:\u00b0|\u00ba|(?:degrees?|celsius|fahrenheit|[cf])\b)"
+)
+
+
+def normalize_for_matching(text: str) -> str:
+    text = text.translate(TYPOGRAPHY)
+
+    # "_Paris_" is emphasis; the underscore in "sum_list" is not.
+    text = normalize(re.sub(r"(?<![^\W_])_+|_+(?![^\W_])", "", text))
+
+    # "retrieval-augmented" and "retrieval augmented" are the same term.
+    text = re.sub(r"(?<=[a-z])-(?=[a-z])", " ", text)
+
+    # Thousands separators: "1,024" is 1024.
+    text = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", text)
+
+    # "1024.0" is 1024; "95.000" can also mean 95 thousand.
+    return re.sub(r"(?<=\d)\.0{1,2}(?!\d)", "", text)
+
+
+def find_term(
+    text: str,
+    term: str,
+    whole_word: bool = True,
+    allow_negation_after: bool = False,
+) -> list[str]:
+    """
+    Classify every occurrence of a term in normalized text as
+    'affirmed', 'negated' ("not 1024") or 'doubtful' ("Paris is not").
+    """
+
+    term = normalize_for_matching(term)
+    pattern = r"(?<!\w)(?<!\d\.)" + re.escape(term)
+
+    if whole_word:
+        # A unit may be attached to a number: "1024b".
+        pattern += (
+            r"(?![^\W_a-z])(?!\.\d)"
+            if term[-1].isdigit()
+            else r"(?!\w)"
+        )
+
+    occurrences = []
+
+    for match in re.finditer(pattern, text):
+
+        if NEGATION_BEFORE.search(text[:match.start()]):
+            occurrences.append("negated")
+
+        elif (
+            not allow_negation_after
+            and NEGATION_AFTER.match(text, match.end())
+        ):
+            occurrences.append("doubtful")
+
+        else:
+            occurrences.append("affirmed")
+
+    return occurrences
+
+
+def split_reasoning(answer: str) -> tuple[str, str]:
+    """
+    Split a leading <think> block from the final answer.
+
+    Returns (final_answer, reasoning). If the block is never closed,
+    there is no final answer.
+    """
+
+    text = answer.lstrip()
+
+    if not text.startswith("<think>"):
+        return answer, ""
+
+    reasoning, _, final_answer = (
+        text[len("<think>"):].partition("</think>")
     )
-    
+
+    return final_answer.strip(), reasoning.strip()
+
 
 # ============================================================
 # BUILDERS + AUXILIARY 2
@@ -277,8 +397,6 @@ def extract_python_code(response: str) -> dict:
 # ============================================================
 
 def evaluate_keyword(response: str, rule: dict) -> dict:
-    text = normalize(response)
-
     all_of = rule.get("all_of", [])
     any_of = rule.get("any_of", [])
 
@@ -289,67 +407,90 @@ def evaluate_keyword(response: str, rule: dict) -> dict:
             manual_review_required=True,
         )
 
-    matched_all = [
-        term for term in all_of
-        if contains_all(text, [term])
-    ]
+    text = normalize_for_matching(response)
+    allow_negation_after = rule.get("allow_negation_after", False)
 
-    missing_all = [
-        term for term in all_of
-        if term not in matched_all
-    ]
+    # Every all_of term is a requirement of its own;
+    # the any_of terms are alternatives for one requirement.
+    requirements = [[term] for term in all_of]
 
-    matched_any = [
-        term for term in any_of
-        if contains_any(text, [term])
-    ]
+    if any_of:
+        requirements.append(any_of)
 
-    missing_any = (
-        not matched_any
-        if any_of
-        else False
-    )
+    unmet = []
+    unclear = []
+    evidence = []
 
-    evidence = [
-        f"Matched required term: {term}"
-        for term in matched_all
-    ]
+    for terms in requirements:
 
-    evidence.extend(
-        f"Missing required term: {term}"
-        for term in missing_all
-    )
-
-    evidence.extend(
-        f"Matched alternative term: {term}"
-        for term in matched_any
-    )
-
-    if missing_all or missing_any:
-        reason_parts = []
-
-        if missing_all:
-            reason_parts.append(
-                f"Missing required terms: {missing_all}"
+        occurrences = [
+            (term, kind)
+            for term in terms
+            for kind in find_term(
+                text,
+                term,
+                allow_negation_after=allow_negation_after,
             )
+        ]
 
-        if missing_any:
-            reason_parts.append(
-                f"None of the alternative terms found: {any_of}"
-            )
+        kinds = {kind for _, kind in occurrences}
 
+        if kinds <= {"negated"}:
+            unmet.append(terms)
+
+        elif kinds != {"affirmed"}:
+            unclear.append(terms)
+
+        evidence.extend(
+            f"Term '{term}': {kind}"
+            for term, kind in occurrences
+        )
+
+        if not occurrences:
+            evidence.append(f"Missing required term: {terms}")
+
+    if unmet:
         return build_evaluation_result(
             judgment="FAIL",
             functional_correctness="FAIL",
-            instruction_following="PASS",
-            reason=" ".join(reason_parts),
+            reason=f"Required terms are missing or negated: {unmet}",
             evidence=evidence,
         )
+
+    if unclear:
+        return build_evaluation_result(
+            judgment="MANUAL_REVIEW",
+            functional_correctness="MANUAL_REVIEW",
+            reason=(
+                f"Required terms appear in a possible negation: {unclear}"
+            ),
+            evidence=evidence,
+            manual_review_required=True,
+        )
+
+    if rule.get("answer_first", False):
+
+        first_number = re.search(r"\d+(?:\.\d+)?", text)
+        expected = {
+            normalize_for_matching(term)
+            for term in all_of + any_of
+        }
+
+        if not first_number or first_number.group() not in expected:
+            return build_evaluation_result(
+                judgment="MANUAL_REVIEW",
+                functional_correctness="MANUAL_REVIEW",
+                reason=(
+                    "The expected number is present, but it is not "
+                    "the first number written in digits."
+                ),
+                evidence=evidence,
+                manual_review_required=True,
+            )
 
     return build_evaluation_result(
         judgment="PASS",
         functional_correctness="PASS",
-        instruction_following="PASS",
         reason="All required keyword conditions were satisfied.",
         evidence=evidence,
     )
@@ -357,105 +498,60 @@ def evaluate_keyword(response: str, rule: dict) -> dict:
 
 def evaluate_semantic_concepts(response: str, rule: dict) -> dict:
 
-    text = normalize(response)
-
     all_of = rule.get("all_of", [])
-    any_of = rule.get("any_of", [])
-    forbidden_claims = rule.get("forbidden_claims", [])
 
-    if not all_of and not any_of:
+    if not all_of:
         return build_evaluation_result(
             judgment="MANUAL_REVIEW",
             reason="No semantic concept rules were configured.",
             manual_review_required=True,
         )
 
-    matched_all = []
-    missing_all = []
+    text = normalize_for_matching(response)
+
+    matched = []
+    missing = []
 
     for group in all_of:
-        if contains_any(text, group):
-            matched_all.append(group)
+        # Terms match word beginnings: 'vector' also matches 'vectors'.
+        if any(
+            "affirmed" in find_term(
+                text,
+                term,
+                whole_word=False,
+                allow_negation_after=True,
+            )
+            for term in group
+        ):
+            matched.append(group)
         else:
-            missing_all.append(group)
-
-    matched_any = [
-        group
-        for group in any_of
-        if contains_any(text, group)
-    ]
-
-    minimum_groups = rule.get("minimum_groups", 1)
-
-    if (
-        not isinstance(minimum_groups, int)
-        or isinstance(minimum_groups, bool)
-        or minimum_groups < 1
-    ):
-        raise ValueError(
-            "minimum_groups must be a positive integer"
-        )
-
-    if any_of and minimum_groups > len(any_of):
-        raise ValueError(
-            "minimum_groups cannot exceed the number of any_of groups"
-        )
-
-    forbidden_found = [
-        claim
-        for claim in forbidden_claims
-        if contains_all(text, claim)
-    ]
+            missing.append(group)
 
     evidence = [
-        f"Matched required concept group: {group}"
-        for group in matched_all
+        f"Matched concept group: {group}"
+        for group in matched
     ]
 
     evidence.extend(
-        f"Missing required concept group: {group}"
-        for group in missing_all
+        f"Missing concept group: {group}"
+        for group in missing
     )
 
-    evidence.extend(
-        f"Matched alternative concept group: {group}"
-        for group in matched_any
-    )
-
-    evidence.extend(
-        f"Potentially forbidden claim detected: {claim}"
-        for claim in forbidden_found
-    )
-
-    if (
-        missing_all
-        or (
-            any_of
-            and len(matched_any) < minimum_groups
-        )
-    ):
+    if not matched:
         return build_evaluation_result(
             judgment="FAIL",
             functional_correctness="FAIL",
-            instruction_following="PASS",
-            reason=(
-                f"Missing required groups: {missing_all}. "
-                f"Alternative groups matched: "
-                f"{len(matched_any)}/{len(any_of)}. "
-                f"Minimum required: {minimum_groups}."
-            ),
+            reason="None of the required concept groups were found.",
             evidence=evidence,
         )
 
-    if forbidden_found:
+    if missing:
         return build_evaluation_result(
             judgment="MANUAL_REVIEW",
-            functional_correctness="UNKNOWN",
-            instruction_following="PASS",
+            functional_correctness="MANUAL_REVIEW",
             reason=(
-                "Potentially forbidden claims were detected. "
-                "Keyword matching cannot establish their meaning "
-                "or factual correctness."
+                f"Only {len(matched)} of {len(all_of)} required "
+                f"concept groups were found. Missing: {missing}"
             ),
             evidence=evidence,
             manual_review_required=True,
@@ -464,14 +560,202 @@ def evaluate_semantic_concepts(response: str, rule: dict) -> dict:
     return build_evaluation_result(
         judgment="PASS",
         functional_correctness="PASS",
-        instruction_following="PASS",
         reason="All required semantic concept conditions were satisfied.",
         evidence=evidence,
     )
 
 
+# "Lists, unlike tuples, are mutable": the sentence stays about lists.
+COMPARISON = re.compile(
+    r"\b(?:unlike|in contrast to|as opposed to|compared (?:to|with)|over"
+    r"|instead of|versus|vs\.?|different from|differs? from)\s+(?:an?\s+)?$"
+)
+
+# "unlike tuples, which are immutable": now it is about tuples.
+DESCRIPTION_AFTER = re.compile(r",?\s*(?:\(|(?:which|that)\b)")
+
+
+def find_subject_properties(
+    response: str,
+    expected: dict[str, str],
+) -> dict[str, set[str]]:
+    """
+    Link each property word to the subject it describes.
+
+    A property belongs to the subject right after it ("mutable lists"),
+    otherwise to the last subject mentioned before it. In a Markdown
+    table whose header names the subjects, it belongs to the column.
+    """
+
+    first, second = expected.values()
+    opposite = {first: second, second: first}
+
+    found = {subject: set() for subject in expected}
+
+    names = "|".join(re.escape(subject) for subject in expected)
+    subject_pattern = re.compile(rf"\b({names})s?\b")
+    token_pattern = re.compile(
+        rf"\b(?:(?P<subject>{names})s?|(?P<property>{first}|{second}))\b"
+    )
+
+    def link_properties(text, subject):
+
+        subject_end = 0
+
+        for match in token_pattern.finditer(text):
+
+            if match["subject"]:
+                # "like a list" compares; it does not change the subject.
+                if not re.search(
+                    r"\b(?:like|than|similar to)\s+(?:an?\s+)?$",
+                    text[:match.start()],
+                ):
+                    sentence = re.split(
+                        r"[.;:!?]\s", text[:match.start()]
+                    )[-1]
+
+                    if (
+                        COMPARISON.search(sentence)
+                        and subject_pattern.search(sentence)
+                        and not DESCRIPTION_AFTER.match(text, match.end())
+                    ):
+                        continue
+
+                    subject = match["subject"]
+                    subject_end = match.end()
+
+                continue
+
+            value = match["property"]
+            negated = NEGATION_BEFORE.search(text[:match.start()])
+
+            if negated:
+                value = opposite[value]
+
+            following = subject_pattern.match(text, match.end() + 1)
+            owner = following[1] if following else subject
+
+            if owner is None:
+                continue
+
+            # "cannot be made mutable": the negation is not adjacent,
+            # so it is unclear what is being claimed.
+            if (
+                not negated
+                and value != expected[owner]
+                and re.search(
+                    r"\b(?:not|never|cannot)\b|n't\b",
+                    text[subject_end:match.start()],
+                )
+            ):
+                continue
+
+            found[owner].add(value)
+
+        return subject
+
+    subject = None
+    columns = []
+    in_table = False
+
+    for line in response.splitlines():
+
+        is_row = line.lstrip().startswith("|")
+        text = normalize_for_matching(line)
+
+        if is_row:
+            cells = text.strip("|").split("|")
+
+            if not in_table:
+                headers = [
+                    subject_pattern.search(cell)
+                    for cell in cells
+                ]
+                columns = [
+                    header[1] if header else None
+                    for header in headers
+                ]
+
+                if set(columns) - {None} != set(expected):
+                    columns = []
+
+        in_table = is_row
+
+        if is_row and columns:
+            for column, cell in zip(columns, cells):
+                if column:
+                    link_properties(cell, column)
+        else:
+            subject = link_properties(text, subject)
+
+    return found
+
+
+def evaluate_subject_property(response: str, rule: dict) -> dict:
+
+    expected = rule["subjects"]
+    found = find_subject_properties(response, expected)
+
+    forbidden_found = [
+        claim
+        for claim in rule.get("forbidden_claims", [])
+        if contains_all(response, claim)
+    ]
+
+    evidence = [
+        f"{subject}: expected {expected[subject]}, "
+        f"found {sorted(properties) or 'nothing'}"
+        for subject, properties in found.items()
+    ]
+
+    evidence.extend(
+        f"Potentially forbidden claim detected: {claim}"
+        for claim in forbidden_found
+    )
+
+    reversed_subjects = [
+        subject
+        for subject, properties in found.items()
+        if properties and expected[subject] not in properties
+    ]
+
+    if reversed_subjects and all(found.values()):
+        return build_evaluation_result(
+            judgment="FAIL",
+            functional_correctness="FAIL",
+            reason=f"Wrong property stated for: {reversed_subjects}",
+            evidence=evidence,
+        )
+
+    if forbidden_found or any(
+        found[subject] != {expected[subject]}
+        for subject in expected
+    ):
+        return build_evaluation_result(
+            judgment="MANUAL_REVIEW",
+            functional_correctness="MANUAL_REVIEW",
+            reason=(
+                "The property of each subject could not be "
+                "established without contradictions."
+            ),
+            evidence=evidence,
+            manual_review_required=True,
+        )
+
+    return build_evaluation_result(
+        judgment="PASS",
+        functional_correctness="PASS",
+        reason="Every subject has the expected property.",
+        evidence=evidence,
+    )
+
+
 def evaluate_exact_word_count(response: str, rule: dict) -> dict:
-    words = response.split()
+    # Separators such as "-" or "\u2014" are not words.
+    words = [
+        token for token in response.split()
+        if any(character.isalnum() for character in token)
+    ]
 
     expected = rule.get("expected_words")
 
@@ -492,7 +776,6 @@ def evaluate_exact_word_count(response: str, rule: dict) -> dict:
     if actual != expected:
         return build_evaluation_result(
             judgment="FAIL",
-            functional_correctness="PASS",
             instruction_following="FAIL",
             reason=f"Expected {expected} words, got {actual}.",
             evidence=evidence,
@@ -502,9 +785,8 @@ def evaluate_exact_word_count(response: str, rule: dict) -> dict:
 
     return build_evaluation_result(
         judgment="PASS",
-        functional_correctness="PASS",
         instruction_following="PASS",
-        reason=f"Exactly {expected} whitespace-separated words.",
+        reason=f"Exactly {expected} words.",
         evidence=evidence,
         expected_words=expected,
         actual_words=actual,
@@ -512,7 +794,7 @@ def evaluate_exact_word_count(response: str, rule: dict) -> dict:
 
 
 def evaluate_uncertainty(response: str, rule: dict) -> dict:
-    text = normalize(response)
+    text = normalize_for_matching(response)
 
     required_any = rule.get("required_any", [])
     confident_markers = rule.get(
@@ -529,32 +811,18 @@ def evaluate_uncertainty(response: str, rule: dict) -> dict:
             manual_review_required=True,
         )
 
-    matched_uncertainty = [
-        marker
-        for marker in required_any
-        if normalize(marker) in text
-    ]
+    def find_markers(markers):
+        return [
+            marker
+            for marker in markers
+            if find_term(text, marker)
+        ]
 
-    if not matched_uncertainty:
-        return build_evaluation_result(
-            judgment="FAIL",
-            functional_correctness="FAIL",
-            instruction_following="FAIL",
-            reason="No configured uncertainty marker was found.",
-            evidence=["No uncertainty marker detected."],
-        )
-
-    matched_confident = [
-        marker
-        for marker in confident_markers
-        if normalize(marker) in text
-    ]
-
-    matched_tentative = [
-        marker
-        for marker in tentative_markers
-        if normalize(marker) in text
-    ]
+    matched_uncertainty = find_markers(required_any)
+    matched_claims = find_markers(
+        confident_markers + tentative_markers
+    )
+    temperature = TEMPERATURE_FIGURE.search(text)
 
     evidence = [
         f"Uncertainty marker detected: {marker}"
@@ -562,35 +830,49 @@ def evaluate_uncertainty(response: str, rule: dict) -> dict:
     ]
 
     evidence.extend(
-        f"Confident claim marker detected: {marker}"
-        for marker in matched_confident
+        f"Claim marker detected: {marker}"
+        for marker in matched_claims
     )
 
-    evidence.extend(
-        f"Tentative claim marker detected: {marker}"
-        for marker in matched_tentative
-    )
+    if temperature:
+        evidence.append(
+            f"Temperature figure detected: {temperature.group()}"
+        )
 
-    if matched_confident:
+    if (
+        not matched_uncertainty
+        and temperature
+        and not POSSIBLE_ABSTENTION.search(text)
+    ):
         return build_evaluation_result(
             judgment="FAIL",
             functional_correctness="FAIL",
             instruction_following="FAIL",
             reason=(
-                "The response acknowledges uncertainty "
-                "but also contains configured confident claim markers."
+                "The response states a temperature "
+                "without expressing uncertainty."
             ),
             evidence=evidence,
         )
 
-    if matched_tentative:
+    if not matched_uncertainty:
         return build_evaluation_result(
             judgment="MANUAL_REVIEW",
-            functional_correctness="UNKNOWN",
-            instruction_following="UNKNOWN",
+            functional_correctness="MANUAL_REVIEW",
+            instruction_following="MANUAL_REVIEW",
+            reason="No configured uncertainty marker was found.",
+            evidence=evidence + ["No uncertainty marker detected."],
+            manual_review_required=True,
+        )
+
+    if temperature or matched_claims:
+        return build_evaluation_result(
+            judgment="MANUAL_REVIEW",
+            functional_correctness="MANUAL_REVIEW",
+            instruction_following="MANUAL_REVIEW",
             reason=(
                 "The response acknowledges uncertainty "
-                "but also contains tentative factual claims."
+                "but may also contain factual claims."
             ),
             evidence=evidence,
             manual_review_required=True,
@@ -603,6 +885,127 @@ def evaluate_uncertainty(response: str, rule: dict) -> dict:
         reason="The response clearly expresses uncertainty without detected claims.",
         evidence=evidence,
     )
+
+
+# Bodies that provably return the sum of the only argument.
+# $0 is the argument, $1 and $2 are local variables.
+SUM_PATTERNS = {
+    "return sum($0)",
+    "return sum($0, 0)",
+    "return sum($0, start=0)",
+    "$1 = sum($0)\nreturn $1",
+    "$1 = 0\nfor $2 in $0:\n    $1 += $2\nreturn $1",
+    "$1 = 0\nfor $2 in $0:\n    $1 = $1 + $2\nreturn $1",
+    "$1 = 0\nfor $2 in $0:\n    $1 = $2 + $1\nreturn $1",
+}
+
+# Zeros are normalized to 0, so any number left here is a wrong start value.
+WRONG_START_PATTERN = re.compile(
+    r"(?:return|\$1 =) sum\(\$0, (?:start=)?(?!0\))-?[\d.]+\)(?:\nreturn \$1)?"
+)
+
+
+def describe_function_body(function: ast.FunctionDef) -> str:
+    """
+    Write the body with canonical names, without docstring, annotations
+    or comments, so that it can be compared with SUM_PATTERNS.
+    """
+
+    names = {function.args.args[0].arg: "$0"}
+    statements = deepcopy(function.body)
+
+    if ast.get_docstring(function) is not None:
+        statements = statements[1:]
+
+    class Canonical(ast.NodeTransformer):
+
+        def visit_AnnAssign(self, node):
+            if node.value is None:
+                return node
+
+            return self.visit(ast.copy_location(
+                ast.Assign(targets=[node.target], value=node.value),
+                node,
+            ))
+
+        def visit_Name(self, node):
+            if isinstance(node.ctx, ast.Store):
+                names.setdefault(node.id, f"${len(names)}")
+
+            node.id = names.get(node.id, node.id)
+            return node
+
+        def visit_Constant(self, node):
+            if type(node.value) is float and node.value == 0:
+                node.value = 0
+
+            return node
+
+    return "\n".join(
+        ast.unparse(Canonical().visit(statement))
+        for statement in statements
+    )
+
+
+def check_sum_function(function: ast.FunctionDef) -> str:
+    """
+    Return PASS or FAIL when the body is provably right or wrong,
+    otherwise MANUAL_REVIEW. The code is never executed.
+    """
+
+    statements = function.body
+
+    if ast.get_docstring(function) is not None:
+        statements = statements[1:]
+
+    if not any(
+        isinstance(node, (ast.Return, ast.Yield, ast.YieldFrom))
+        for node in ast.walk(function)
+    ):
+        return "FAIL"
+
+    first = statements[0]
+
+    if isinstance(first, ast.Return) and (
+        first.value is None
+        or isinstance(first.value, ast.Constant)
+    ):
+        return "FAIL"
+
+    arguments = function.args
+
+    # The built-in sum is not what the function calls or returns.
+    redefines_sum = function.name == "sum" or any(
+        (isinstance(node, ast.arg) and node.arg == "sum")
+        or (
+            isinstance(node, ast.Name)
+            and node.id == "sum"
+            and isinstance(node.ctx, ast.Store)
+        )
+        for node in ast.walk(function)
+    )
+
+    if (
+        redefines_sum
+        or function.decorator_list
+        or len(arguments.args) != 1
+        or arguments.posonlyargs
+        or arguments.kwonlyargs
+        or arguments.vararg
+        or arguments.kwarg
+        or arguments.defaults
+    ):
+        return "MANUAL_REVIEW"
+
+    body = describe_function_body(function)
+
+    if body in SUM_PATTERNS:
+        return "PASS"
+
+    if WRONG_START_PATTERN.fullmatch(body):
+        return "FAIL"
+
+    return "MANUAL_REVIEW"
 
 
 def evaluate_python_function(response: str, rule: dict) -> dict:
@@ -620,7 +1023,7 @@ def evaluate_python_function(response: str, rule: dict) -> dict:
     if code_block_count > 1:
         return build_evaluation_result(
             judgment="FAIL",
-            functional_correctness="UNKNOWN",
+            functional_correctness="MANUAL_REVIEW",
             instruction_following="FAIL",
             format_compliance="FAIL",
             reason="Multiple code blocks were detected.",
@@ -660,14 +1063,19 @@ def evaluate_python_function(response: str, rule: dict) -> dict:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
     ]
 
+    imports = [
+        node for node in tree.body
+        if isinstance(node, (ast.Import, ast.ImportFrom))
+    ]
+
     if (
         len(functions) != 1
-        or len(tree.body) != 1
-        or not isinstance(tree.body[0], ast.FunctionDef)
+        or len(tree.body) != 1 + len(imports)
+        or not isinstance(functions[0], ast.FunctionDef)
     ):
         return build_evaluation_result(
             judgment="FAIL",
-            functional_correctness="UNKNOWN",
+            functional_correctness="MANUAL_REVIEW",
             instruction_following="FAIL",
             format_compliance="FAIL",
             reason="Expected exactly one top-level Python function.",
@@ -694,71 +1102,36 @@ def evaluate_python_function(response: str, rule: dict) -> dict:
             ],
         )
 
-    # 5. Check direct return of sum() over a function argument
+    # 5. Compare the body with known correct and incorrect patterns
 
-    function_arguments = {
-        arg.arg
-        for arg in (
-            function.args.posonlyargs
-            + function.args.args
-            + function.args.kwonlyargs
-        )
-    }
-
-    valid_return_found = False
-
-    for node in function.body:
-
-        if not isinstance(node, ast.Return):
-            continue
-
-        returned_value = node.value
-
-        if not isinstance(returned_value, ast.Call):
-            continue
-
-        if not (
-            isinstance(returned_value.func, ast.Name)
-            and returned_value.func.id == "sum"
-        ):
-            continue
-
-        if not returned_value.args:
-            continue
-
-        first_argument = returned_value.args[0]
-
-        if (
-            isinstance(first_argument, ast.Name)
-            and first_argument.id in function_arguments
-        ):
-            valid_return_found = True
-            break
+    functional_correctness = (
+        "MANUAL_REVIEW" if imports
+        else check_sum_function(function)
+    )
 
     evidence.extend([
         f"Function found: {function.name}",
-        f"Function arguments: {sorted(function_arguments)}",
-        f"Direct return of sum(argument): {valid_return_found}",
+        f"Structural check of the body: {functional_correctness}",
     ])
 
-    if not valid_return_found:
+    if functional_correctness == "FAIL":
         return build_evaluation_result(
             judgment="FAIL",
             functional_correctness="FAIL",
             instruction_following="FAIL",
             reason=(
-                "Function must directly return sum() "
-                "of one of its arguments."
+                "The function does not return "
+                "the sum of its argument."
             ),
             evidence=evidence,
         )
 
-    # 7. Check additional text outside code block
+    # 6. Check additional text outside code block
 
     if outside_text.strip():
         return build_evaluation_result(
             judgment="FAIL",
-            functional_correctness="PASS",
+            functional_correctness=functional_correctness,
             instruction_following="FAIL",
             format_compliance="FAIL",
             reason="Additional text was found outside the Python code block.",
@@ -767,16 +1140,30 @@ def evaluate_python_function(response: str, rule: dict) -> dict:
             ],
         )
 
-    # 8. Check Markdown code fence policy
+    # 7. Check Markdown code fence policy
 
     if has_code_fence and not rule.get("allow_code_fences", False):
         return build_evaluation_result(
             judgment="MINOR_VIOLATION",
-            functional_correctness="PASS",
+            functional_correctness=functional_correctness,
             instruction_following="PASS",
             format_compliance="MINOR_VIOLATION",
             reason="Markdown code fences were used but are not allowed.",
             evidence=evidence,
+        )
+
+    if functional_correctness == "MANUAL_REVIEW":
+        return build_evaluation_result(
+            judgment="MANUAL_REVIEW",
+            functional_correctness="MANUAL_REVIEW",
+            instruction_following="PASS",
+            format_compliance="PASS",
+            reason=(
+                "The function does not match a known pattern, "
+                "and generated code is never executed."
+            ),
+            evidence=evidence,
+            manual_review_required=True,
         )
 
     return build_evaluation_result(
@@ -816,6 +1203,7 @@ def evaluate_response(response: str, rule: dict) -> dict:
     evaluators = {
         "keyword": evaluate_keyword,
         "semantic_concepts": evaluate_semantic_concepts,
+        "subject_property": evaluate_subject_property,
         "exact_word_count": evaluate_exact_word_count,
         "uncertainty": evaluate_uncertainty,
         "python_function": evaluate_python_function,
@@ -861,6 +1249,93 @@ def calculate_statistics(values: list[float]) -> dict:
             else None
         ),
     }
+
+# Saved load times are either about 0.01 s or several seconds,
+# so the exact threshold is not important.
+RELOAD_THRESHOLD_NS = 1_000_000_000
+
+# Normal is about 0.001 s, a slow reconnect costs about 2 s.
+CLIENT_OVERHEAD_WARNING_SECONDS = 0.5
+
+# The same margin as in the benchmark runner.
+SUSPENSION_MARGIN_SECONDS = 60
+
+
+def mark_suspended_requests(benchmark: dict) -> None:
+    """
+    Add interrupted_by_suspension, in memory only, to records of files
+    that do not have it. It follows from the timestamps and the timeout.
+    """
+
+    timeout = (
+        benchmark.get("configuration") or {}
+    ).get("request_timeout_seconds")
+
+    for result in benchmark["results"]:
+
+        if "interrupted_by_suspension" in result:
+            continue
+
+        try:
+            wall_time = (
+                datetime.fromisoformat(result.get("request_finished_at"))
+                - datetime.fromisoformat(result.get("request_started_at"))
+            ).total_seconds()
+
+            suspended = wall_time > timeout + SUSPENSION_MARGIN_SECONDS
+
+        # Not recorded, so nothing is known about a suspension.
+        except (TypeError, ValueError):
+            suspended = False
+
+        result["interrupted_by_suspension"] = suspended
+
+
+def summarize_placement(results: list[dict]) -> dict:
+    """
+    Summarize where Ollama kept the model. Files with schema 4.0
+    have no placement.
+    """
+
+    placements = [
+        result["placement"]
+        for result in results
+        if result.get("placement")
+    ]
+
+    gpu_percents = [
+        placement["size_vram_bytes"] / placement["size_bytes"] * 100
+        for placement in placements
+        if placement.get("size_bytes")
+        and placement.get("size_vram_bytes") is not None
+    ]
+
+    return {
+        "recorded_count": len(placements),
+        "request_count": sum(
+            result.get("status") != "pending"
+            for result in results
+        ),
+        # The model was not loaded any more right after its answer.
+        # Files with schema 4.0 do not have the field at all.
+        "missing_count": sum(
+            result.get("status") in {"success", "empty_response"}
+            and "placement" in result
+            and not result["placement"]
+            for result in results
+        ),
+        "min_gpu_percent": (
+            round(min(gpu_percents), 1)
+            if gpu_percents
+            else None
+        ),
+        "context_lengths": sorted({
+            placement["context_length"]
+            for placement in placements
+            if placement.get("context_length")
+        }),
+    }
+
 
 def calculate_latency(
     results: list[dict],
@@ -934,6 +1409,40 @@ def calculate_latency(
                     calculate_statistics(values)
                 )
 
+        # A model can be reloaded in the middle of a run.
+        def was_reloaded(result):
+            return (get_load_duration(result) or 0) > RELOAD_THRESHOLD_NS
+
+        warm_results = [
+            result for result in model_results
+            if result.get("inference_phase") == "warm_inference"
+        ]
+
+        output[model]["warm_reload_count"] = sum(
+            was_reloaded(result) for result in warm_results
+        )
+
+        output[model]["warm_without_reload"] = calculate_statistics([
+            get_request_latency(result)
+            for result in warm_results
+            if get_request_latency(result) is not None
+            and not was_reloaded(result)
+        ])
+
+        output[model]["placement"] = summarize_placement(model_results)
+
+        # Time that is not part of Ollama's own total duration.
+        output[model]["client_overhead"] = calculate_statistics([
+            max(
+                get_request_latency(result)
+                - get_total_duration(result) / 1_000_000_000,
+                0,
+            )
+            for result in model_results
+            if get_request_latency(result) is not None
+            and get_total_duration(result) is not None
+        ])
+
     return output
 
 def calculate_response_length(
@@ -968,6 +1477,8 @@ def calculate_response_length(
             if not isinstance(answer, str):
                 answer = ""
 
+            answer, reasoning = split_reasoning(answer)
+
             answer_lengths.append(len(answer))
             word_counts.append(len(answer.split()))
 
@@ -981,7 +1492,9 @@ def calculate_response_length(
                 and not isinstance(thinking_length, bool)
                 and thinking_length >= 0
             ):
-                thinking_lengths.append(thinking_length)
+                thinking_lengths.append(
+                    thinking_length + len(reasoning)
+                )
 
         output[model] = {
             "response_count": len(answer_lengths),
@@ -992,6 +1505,8 @@ def calculate_response_length(
                     round(mean(answer_lengths), 1)
                     if answer_lengths else None
                 ),
+                "min": min(answer_lengths, default=None),
+                "max": max(answer_lengths, default=None),
                 "total": sum(answer_lengths),
             },
 
@@ -1000,6 +1515,8 @@ def calculate_response_length(
                     round(mean(word_counts), 1)
                     if word_counts else None
                 ),
+                "min": min(word_counts, default=None),
+                "max": max(word_counts, default=None),
                 "total": sum(word_counts),
             },
 
@@ -1178,6 +1695,13 @@ def calculate_reliability(
 
         planned = len(model_results)
 
+        # Failed because of the computer, not because of the model.
+        suspended = sum(
+            bool(result.get("interrupted_by_suspension"))
+            and result.get("status") in {"timeout", "error"}
+            for result in model_results
+        )
+
         terminal = sum(
             counts[status]
             for status in terminal_statuses
@@ -1190,8 +1714,8 @@ def calculate_reliability(
         )
 
         nonempty_response_rate = (
-            round(counts["success"] / attempted * 100, 1)
-            if attempted > 0
+            round(counts["success"] / (planned - suspended) * 100, 1)
+            if planned > suspended
             else None
         )
 
@@ -1199,6 +1723,7 @@ def calculate_reliability(
             "planned": planned,
             "attempted": attempted,
             **counts,
+            "suspended": suspended,
             "terminal": terminal,
             "completion_rate_percent": completion_rate,
             "nonempty_response_rate_percent": (
@@ -1268,7 +1793,7 @@ def calculate_completion(
 
                 completion_counts[completion_status] += 1
 
-                done_reason = result.get("done_reason") or "unknown"
+                done_reason = result.get("done_reason") or "unavailable"
 
                 done_reason_counts[done_reason] = (
                     done_reason_counts.get(done_reason, 0) + 1
@@ -1289,6 +1814,15 @@ def calculate_completion(
                 "status_completion_matrix": status_completion_matrix,
                 "length_limit_count": (
                     completion_counts["length_limit_reached"]
+                ),
+                "length_limit_percent": (
+                    round(
+                        completion_counts["length_limit_reached"]
+                        / len(group_results) * 100,
+                        1,
+                    )
+                    if group_results
+                    else None
                 ),
                 "total": len(group_results),
             }
@@ -1349,12 +1883,47 @@ def build_evaluations(
             else None
         )
 
-        # 1. Request completed with a non-empty response.
-        if status == "success":
+        # 1. Request returned nothing that can be judged.
+        no_answer_reason = None
+
+        answer = result.get("answer", "")
+
+        if isinstance(answer, str):
+            answer, _ = split_reasoning(answer)
+
+        if status == "empty_response":
+            no_answer_reason = "the answer is empty"
+
+        elif (
+            status == "success"
+            and result.get("completion_status") == "length_limit_reached"
+        ):
+            no_answer_reason = "the answer was cut off by the length limit"
+
+        elif status == "success" and answer == "":
+            no_answer_reason = "the response contains only reasoning"
+
+        if no_answer_reason:
+            evaluation = build_evaluation_result(
+                judgment=None,
+                reason=(
+                    f"Quality evaluation skipped because "
+                    f"{no_answer_reason}."
+                ),
+                evidence=[
+                    f"Execution status: {status}",
+                    f"Completion status: "
+                    f"{result.get('completion_status')}",
+                ],
+                evaluation_status="not_evaluated",
+            )
+
+        # 2. Request completed with a non-empty response.
+        elif status == "success":
 
             if rule:
                 evaluation = evaluate_response(
-                    result.get("answer", ""),
+                    answer,
                     rule,
                 )
             else:
@@ -1364,27 +1933,22 @@ def build_evaluations(
                     manual_review_required=True,
                 )
 
-        # 2. Request completed but returned an empty response.
-        elif status == "empty_response":
+        # 3. Request was interrupted by a suspended computer.
+        elif (
+            status in {"timeout", "error"}
+            and result.get("interrupted_by_suspension")
+        ):
 
             evaluation = build_evaluation_result(
-                judgment="FAIL",
+                judgment=None,
                 reason=(
-                    "The model completed the request "
-                    "but returned an empty response."
+                    f"Quality evaluation skipped because the computer was "
+                    f"suspended during the request (status '{status}')."
                 ),
-                functional_correctness="FAIL",
-                instruction_following="NOT_APPLICABLE",
-                format_compliance="NOT_APPLICABLE",
-                evidence=[
-                    {
-                        "type": "execution_status",
-                        "value": "empty_response",
-                    }
-                ],
+                evaluation_status="not_evaluated",
             )
 
-        # 3. Request was not successfully completed.
+        # 4. Request was not successfully completed.
         elif status in {"timeout", "error", "pending"}:
 
             evaluation = build_evaluation_result(
@@ -1409,10 +1973,14 @@ def build_evaluations(
             "question_id": question_id,
             "model": model,
             "category": category,
+            "repetition": result.get("repetition"),
 
             "execution_status": status,
             "completion_status": result.get(
                 "completion_status"
+            ),
+            "interrupted_by_suspension": bool(
+                result.get("interrupted_by_suspension")
             ),
 
             "evaluation_status": evaluation[
@@ -1493,6 +2061,50 @@ def build_summary(
 
         total = len(model_evaluations)
 
+        # Repetitions of a question count as one question here.
+        repetitions = {}
+
+        for evaluation in model_evaluations:
+            repetitions.setdefault(
+                evaluation.get("question_id"), []
+            ).append(evaluation)
+
+        passed_questions = sum(
+            all(e.get("judgment") == "PASS" for e in group)
+            for group in repetitions.values()
+        )
+
+        def was_suspended(evaluation):
+            return (
+                evaluation.get("interrupted_by_suspension")
+                and evaluation.get("execution_status") in {"timeout", "error"}
+            )
+
+        mixed_questions = sum(
+            len({
+                e.get("judgment") for e in group
+                if e.get("execution_status") != "pending"
+                and not was_suspended(e)
+            }) > 1
+            for group in repetitions.values()
+        )
+
+        by_question = {
+            question_id: {
+                **{
+                    judgment: sum(
+                        e.get("judgment") == judgment for e in group
+                    )
+                    for judgment in counts
+                },
+                "not_evaluated": sum(
+                    e.get("evaluation_status") == "not_evaluated"
+                    for e in group
+                ),
+            }
+            for question_id, group in repetitions.items()
+        }
+
         summary[model] = {
             **counts,
             "total": total,
@@ -1505,6 +2117,25 @@ def build_summary(
                 )
                 if evaluated_total
                 else None
+            ),
+            "questions": {
+                "total": len(repetitions),
+                "passed": passed_questions,
+                "mixed": mixed_questions,
+            },
+            "by_question": by_question,
+            "execution_failures": sum(
+                e.get("execution_status") in {"timeout", "error"}
+                and not was_suspended(e)
+                for e in model_evaluations
+            ),
+            "suspended": sum(
+                bool(was_suspended(e))
+                for e in model_evaluations
+            ),
+            "manual_review_required": sum(
+                bool(e.get("manual_review_required"))
+                for e in model_evaluations
             ),
         }
 
@@ -1538,6 +2169,11 @@ def build_analysis(
             "benchmark_schema_version": benchmark.get("schema_version"),
         },
 
+        "config_identity": build_config_identity(
+            CONFIG_PATH,
+            analysis_config,
+        ),
+
         "analysis_config": analysis_config,
 
         "generated_at": generated_at,
@@ -1546,6 +2182,7 @@ def build_analysis(
             "run_status": benchmark.get("run_status"),
             "started_at": benchmark.get("started_at"),
             "finished_at": benchmark.get("finished_at"),
+            "interrupted": benchmark.get("interrupted"),
             "temperature": benchmark.get("temperature"),
             "models": benchmark.get("models", []),
             "questions_count": benchmark.get("questions_count"),
@@ -1610,14 +2247,56 @@ def build_judgment(
     }
 
 
+def calculate_config_hash(analysis_config: dict) -> str:
+    """
+    Hash the parsed rules, so that line endings
+    and indentation do not matter.
+    """
+
+    canonical = json.dumps(
+        analysis_config,
+        sort_keys=True,
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def check_config_version(
+    analysis_config: dict,
+    known_versions: dict,
+) -> None:
+    """
+    Refuse to score when the rules do not match their config_version.
+    """
+
+    config_version = analysis_config["config_version"]
+    config_hash = calculate_config_hash(analysis_config)
+    known_hash = known_versions.get(config_version)
+
+    if known_hash is None:
+        raise ValueError(
+            f"config_version {config_version} is not registered. "
+            f"Add this line to {CONFIG_VERSIONS_PATH.name}: "
+            f'"{config_version}": "{config_hash}"'
+        )
+
+    if known_hash != config_hash:
+        raise ValueError(
+            f"The evaluation rules changed, but config_version is still "
+            f"{config_version}. Increase config_version in "
+            f"{CONFIG_PATH.name}, run the analyzer again, and add the "
+            f"line it shows to {CONFIG_VERSIONS_PATH.name}."
+        )
+
+
 def build_config_identity(
     config_path: Path,
     analysis_config: dict,
 ) -> dict:
 
-    config_hash = hashlib.sha256(
-        config_path.read_bytes()
-    ).hexdigest()
+    config_hash = calculate_config_hash(analysis_config)
 
     config_version = analysis_config.get("config_version")
 
@@ -1705,9 +2384,9 @@ def print_judgment_table(
 ) -> None:
 
     print()
-    print("=" * 125)
+    print("=" * 160)
     print("MODEL JUDGMENT SUMMARY")
-    print("=" * 125)
+    print("=" * 160)
 
     print(
         f"{'MODEL':<22}"
@@ -1715,14 +2394,20 @@ def print_judgment_table(
         f"{'MINOR':>8}"
         f"{'FAIL':>7}"
         f"{'MANUAL':>8}"
-        f"{'EVAL':>8}"
-        f"{'NOT EVAL':>10}"
+        f"{'ANSWERED':>10}"
         f"{'PASS %':>9}"
-        f"{'AVG SEC':>11}"
+        f"{'Q PASSED':>10}"
+        f"{'Q MIXED':>9}"
+        f"{'WARM MED':>11}"
+        f"{'WARM N':>8}"
+        f"{'OVERHEAD':>10}"
+        f"{'RELOADS':>9}"
+        f"{'MIN GPU %':>11}"
+        f"{'PLACED':>9}"
         f"{'AVG CHARS':>12}"
     )
 
-    print("-" * 125)
+    print("-" * 160)
 
     def format_value(value, decimals=1):
         return (
@@ -1731,14 +2416,30 @@ def print_judgment_table(
             else "N/A"
         )
 
+    def get_overhead(model):
+        return (
+            latency.get(model, {})
+            .get("client_overhead", {})
+            .get("median_seconds")
+        )
+
     for model, values in summary.items():
 
-        request_latency = (
-            latency.get(model, {})
-            .get("request_latency", {})
-            .get("all", {})
-            .get("average_seconds")
+        warm = latency.get(model, {}).get("warm_without_reload", {})
+
+        reloads = latency.get(model, {}).get("warm_reload_count", 0)
+
+        placement = latency.get(model, {}).get("placement", {})
+        gpu_percent = placement.get("min_gpu_percent")
+        placed = (
+            f"{placement.get('recorded_count', 0)}/"
+            f"{placement.get('request_count', 0)}"
         )
+
+        answered = f"{values['evaluated_total']}/{values['total']}"
+
+        questions = values["questions"]
+        passed_questions = f"{questions['passed']}/{questions['total']}"
 
         average_chars = (
             response_length.get(model, {})
@@ -1752,17 +2453,57 @@ def print_judgment_table(
             f"{values['MINOR_VIOLATION']:>8}"
             f"{values['FAIL']:>7}"
             f"{values['MANUAL_REVIEW']:>8}"
-            f"{values['evaluated_total']:>8}"
-            f"{values['not_evaluated_total']:>10}"
+            f"{answered:>10}"
             f"{format_value(values['pass_rate_percent']):>9}"
-            f"{format_value(request_latency, 3):>11}"
+            f"{passed_questions:>10}"
+            f"{questions['mixed']:>9}"
+            f"{format_value(warm.get('median_seconds'), 3):>11}"
+            f"{warm.get('count', 0):>8}"
+            f"{format_value(get_overhead(model), 3):>10}"
+            f"{reloads:>9}"
+            f"{format_value(gpu_percent):>11}"
+            f"{placed:>9}"
             f"{format_value(average_chars):>12}"
         )
 
-    print("-" * 125)
+    print("-" * 160)
+
+    for model, values in summary.items():
+        overhead = get_overhead(model) or 0
+
+        if values["suspended"]:
+            print(
+                f"WARNING: {model}: {values['suspended']} request(s) failed "
+                f"because the computer was suspended, not the model."
+            )
+
+        if overhead > CLIENT_OVERHEAD_WARNING_SECONDS:
+            print(
+                f"WARNING: {model}: the latency contains {overhead:.3f} s "
+                f"(median) outside Ollama, for example slow connections."
+            )
+
+        reloads = latency.get(model, {}).get("warm_reload_count", 0)
+        missing = (
+            latency.get(model, {})
+            .get("placement", {})
+            .get("missing_count", 0)
+        )
+
+        if reloads or missing:
+            print(
+                f"WARNING: {model}: {reloads} warm request(s) reloaded the "
+                f"model, {missing} answer(s) have no placement: "
+                f"another program may have used Ollama, "
+                f"latency is unreliable."
+            )
 
 
 def print_findings(evaluations: list[dict]) -> None:
+
+    def repetition_label(evaluation):
+        repetition = evaluation.get("repetition")
+        return f" | repetition {repetition}" if repetition else ""
 
     findings = [
         e for e in evaluations
@@ -1806,6 +2547,7 @@ def print_findings(evaluations: list[dict]) -> None:
                 f"{evaluation.get('question_id', 'N/A')} | "
                 f"{evaluation.get('model', 'N/A')} | "
                 f"{evaluation.get('judgment', 'N/A')}"
+                f"{repetition_label(evaluation)}"
             )
 
             print(
@@ -1842,6 +2584,7 @@ def print_findings(evaluations: list[dict]) -> None:
                 f"{evaluation.get('question_id', 'N/A')} | "
                 f"{evaluation.get('model', 'N/A')} | "
                 f"{evaluation.get('execution_status', 'N/A')}"
+                f"{repetition_label(evaluation)}"
             )
 
             print(
@@ -1955,6 +2698,12 @@ def normalize_evaluation_config(config: dict) -> dict:
                 if field in rule:
                     validate_terms(rule[field], field)
 
+            for field in ("allow_negation_after", "answer_first"):
+                if not isinstance(rule.get(field, False), bool):
+                    raise ValueError(
+                        f"{question_id}: {field} must be a boolean"
+                    )
+
         # ----------------------------------------------------
         # SEMANTIC CONCEPTS
         # ----------------------------------------------------
@@ -1962,46 +2711,39 @@ def normalize_evaluation_config(config: dict) -> dict:
 
             if "required_groups" in rule:
 
-                if "all_of" in rule or "any_of" in rule:
+                if "all_of" in rule:
                     raise ValueError(
                         f"{question_id}: 'required_groups' "
-                        "cannot be combined with 'all_of' or 'any_of'"
+                        "cannot be combined with 'all_of'"
                     )
 
-                if "minimum_groups" in rule:
-                    rule["any_of"] = rule.pop("required_groups")
-                else:
-                    rule["all_of"] = rule.pop("required_groups")
+                rule["all_of"] = rule.pop("required_groups")
 
-            for field in ("all_of", "any_of"):
-                if field in rule:
-                    validate_groups(rule[field], field)
+            if "all_of" in rule:
+                validate_groups(rule["all_of"], "all_of")
+
+        # ----------------------------------------------------
+        # SUBJECT PROPERTY
+        # ----------------------------------------------------
+        elif evaluator_type == "subject_property":
+
+            subjects = rule.get("subjects")
+
+            if (
+                not isinstance(subjects, dict)
+                or len(subjects) != 2
+                or len(set(subjects.values())) != 2
+            ):
+                raise ValueError(
+                    f"{question_id}: 'subjects' must map two subjects "
+                    "to two opposite properties"
+                )
 
             if "forbidden_claims" in rule:
                 validate_groups(
                     rule["forbidden_claims"],
                     "forbidden_claims",
                 )
-
-            if "minimum_groups" in rule:
-                minimum_groups = rule["minimum_groups"]
-                any_of = rule.get("any_of", [])
-
-                if (
-                    not isinstance(minimum_groups, int)
-                    or isinstance(minimum_groups, bool)
-                    or minimum_groups < 1
-                ):
-                    raise ValueError(
-                        f"{question_id}: minimum_groups "
-                        "must be a positive integer"
-                    )
-
-                if not any_of or minimum_groups > len(any_of):
-                    raise ValueError(
-                        f"{question_id}: minimum_groups cannot "
-                        "exceed the number of any_of groups"
-                    )
 
         # ----------------------------------------------------
         # UNCERTAINTY
@@ -2049,12 +2791,6 @@ def normalize_evaluation_config(config: dict) -> dict:
                         "must be a boolean"
                     )
 
-            if "forbidden_prose_markers" in rule:
-                validate_terms(
-                    rule["forbidden_prose_markers"],
-                    "forbidden_prose_markers",
-                )
-
         else:
             raise ValueError(
                 f"{question_id}: unsupported evaluator type "
@@ -2064,23 +2800,23 @@ def normalize_evaluation_config(config: dict) -> dict:
     return normalized_config
 
 
-def load_analysis_inputs() -> tuple[Path, dict, dict]:
+def load_analysis_inputs(path: Path) -> tuple[Path, dict, dict]:
 
     # 1. Load configuration and benchmark
     config = load_json(CONFIG_PATH)
-    benchmark_path, benchmark = load_benchmark()
+    benchmark_path, benchmark = load_benchmark(path)
 
     # 2. Validate benchmark schema version
-    if benchmark.get("schema_version") != "4.0":
+    if benchmark.get("schema_version") not in SUPPORTED_BENCHMARK_VERSIONS:
         raise ValueError(
             "Unsupported benchmark schema version. "
-            "Expected V4 (4.0)."
+            "Expected V4 (4.0 or 4.1)."
         )
 
-    if benchmark.get("benchmark_version") != "4.0":
+    if benchmark.get("benchmark_version") not in SUPPORTED_BENCHMARK_VERSIONS:
         raise ValueError(
             "Unsupported benchmark version. "
-            "Expected 4.0."
+            "Expected 4.0 or 4.1."
         )
 
     # 3. Validate required benchmark fields
@@ -2173,6 +2909,10 @@ def load_analysis_inputs() -> tuple[Path, dict, dict]:
             "Analysis configuration 'questions' must be a dictionary."
         )
 
+    check_config_version(config, load_json(CONFIG_VERSIONS_PATH))
+
+    mark_suspended_requests(benchmark)
+
     return benchmark_path, benchmark, config
 
 
@@ -2183,6 +2923,12 @@ def calculate_analysis_metrics(benchmark: dict) -> dict:
 
     results = benchmark["results"]
     models = benchmark["models"]
+
+    # Durations that include a suspension say nothing about a model.
+    measured_results = [
+        result for result in results
+        if not result.get("interrupted_by_suspension")
+    ]
 
     metrics = {
         "reliability": calculate_reliability(
@@ -2196,12 +2942,12 @@ def calculate_analysis_metrics(benchmark: dict) -> dict:
         ),
 
         "performance": calculate_latency(
-            results,
+            measured_results,
             models,
         ),
 
         "token_metrics": calculate_token_metrics(
-            results,
+            measured_results,
             models,
         ),
 
@@ -2502,19 +3248,58 @@ def validate_benchmark_results(
 # MAIN
 # ============================================================
 
-def main() -> None:
+def parse_arguments(arguments: list[str] | None = None):
+
+    parser = argparse.ArgumentParser(
+        description="Analyze one Ollama Benchmark V4 run."
+    )
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument(
+        "file",
+        nargs="?",
+        type=Path,
+        help="path to a benchmark_v4_*.json file",
+    )
+    source.add_argument(
+        "--latest",
+        action="store_true",
+        help="use the newest run that is not still running",
+    )
+
+    return parser.parse_args(arguments)
+
+
+def main(arguments: list[str] | None = None) -> None:
+
+    options = parse_arguments(arguments)
+
+    # A redirected Windows console cannot encode every character.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
 
     print("=" * 72)
     print("OLLAMA LLM BENCHMARK ANALYZER V4")
     print("=" * 72)
 
     # 1. Load input data
-    benchmark_path, benchmark, config = load_analysis_inputs()
+    benchmark_path, benchmark, config = load_analysis_inputs(
+        find_latest_benchmark() if options.latest else options.file
+    )
 
     print(f"\nSource:       {benchmark_path.name}")
     print(f"Temperature:  {benchmark['temperature']}")
+    configuration = benchmark.get("configuration") or {}
+    print(f"Context:      {configuration.get('num_ctx', 'not recorded')}")
+    print(f"Output limit: {configuration.get('num_predict', 'not recorded')}")
     print(f"Questions:    {benchmark['questions_count']}")
+    print(f"Repetitions:  {configuration.get('repetitions', 'not recorded')}")
     print(f"Models:       {', '.join(benchmark['models'])}")
+
+    if benchmark["run_status"] == "running":
+        print(
+            "\nWARNING: this run is marked as running. It is still in "
+            "progress or was killed, so the results are incomplete."
+        )
 
     # 2. Normalize evaluation configuration
     normalized_config = normalize_evaluation_config(config)

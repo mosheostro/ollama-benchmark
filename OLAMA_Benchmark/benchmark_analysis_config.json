@@ -1,5 +1,5 @@
 {
-  "config_version": "1.0",
+  "config_version": "1.3",
   "evaluation": {
     "statuses": [
       "PASS",
@@ -27,18 +27,12 @@
     },
 
     "Q03": {
-      "type": "semantic_concepts",
+      "type": "subject_property",
       "category": "python",
-      "required_groups": [
-        [
-          "list",
-          "mutable"
-        ],
-        [
-          "tuple",
-          "immutable"
-        ]
-      ],
+      "subjects": {
+        "list": "mutable",
+        "tuple": "immutable"
+      },
       "forbidden_claims": [
         [
           "tuple",
@@ -49,11 +43,6 @@
           "tuple",
           "cannot",
           "duplicates"
-        ],
-        [
-          "list",
-          "duplicates",
-          "tuple"
         ]
       ]
     },
@@ -63,28 +52,43 @@
       "category": "rag",
       "required_groups": [
         [
-          "retrieve"
+          "find",
+          "fetch",
+          "search",
+          "locate",
+          "identify",
+          "retrieve",
+          "select",
+          "gather",
+          "look up"
         ],
         [
           "relevant",
-          "documents"
+          "related",
+          "pertinent",
+          "matching",
+          "appropriate"
         ],
         [
-          "context"
-        ],
-        [
-          "information"
+          "ground",
+          "generat",
+          "response",
+          "answer",
+          "model",
+          "llm"
         ]
-      ],
-      "minimum_groups": 2
+      ]
     },
 
     "Q05": {
       "type": "keyword",
       "category": "reasoning",
-      "required_all": [
-        "95"
-      ]
+      "required_any": [
+        "95",
+        "ninety-five"
+      ],
+      "allow_negation_after": true,
+      "answer_first": true
     },
 
     "Q06": {
@@ -124,7 +128,9 @@
       "category": "factual",
       "required_any": [
         "1024",
-        "1,024"
+        "1 024",
+        "2^10",
+        "2¹⁰"
       ]
     },
 
@@ -134,36 +140,34 @@
       "required_groups": [
         [
           "vector",
-          "numerical",
-          "numbers"
+          "number",
+          "numeric",
+          "coordinate"
         ],
         [
-          "representation",
-          "represent"
+          "represent",
+          "capture",
+          "convert",
+          "turn",
+          "map",
+          "translat",
+          "encod",
+          "transform"
         ],
         [
           "meaning",
           "semantic",
-          "relationship"
+          "similar",
+          "relationship",
+          "related"
         ]
-      ],
-      "minimum_groups": 2
+      ]
     },
 
     "Q10": {
       "type": "python_function",
       "category": "coding",
-      "allow_code_fences": true,
-      "forbidden_prose_markers": [
-        "approach:",
-        "explanation:",
-        "solution:",
-        "solution code:",
-        "here is",
-        "here's",
-        "this function",
-        "the function"
-      ]
+      "allow_code_fences": true
     }
   }
 }

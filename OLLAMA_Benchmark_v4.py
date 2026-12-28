@@ -25,7 +25,7 @@ Architecture:
     separately by analyze_benchmark_v4.py.
 
 Compatibility:
-    Benchmark V4 uses schema version 4.0.
+    Benchmark V4 uses schema version 4.1.
     It does not support legacy V2 or V3 result formats.
 """
 
@@ -35,11 +35,13 @@ import platform
 import re
 import socket
 import subprocess
+import sys
 import time
 import uuid
 import math
 from urllib.parse import urlsplit, urlunsplit
 
+from contextlib import contextmanager
 from datetime import datetime
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -64,15 +66,38 @@ RESULTS_DIR = DATA_DIR / "benchmark_results"
 # VERSIONS
 # ============================================================
 
-BENCHMARK_VERSION = "4.0"
-SCHEMA_VERSION = "4.0"
+BENCHMARK_VERSION = "4.1"
+SCHEMA_VERSION = "4.1"
 
 
 # ============================================================
 # CONSTANTS
 # ============================================================
 
-DEFAULT_TIMEOUT = 180
+# Not "localhost": Windows tries IPv6 first, and every new connection
+# to an Ollama server that listens on IPv4 then takes 2 seconds.
+DEFAULT_HOST = "http://127.0.0.1:11434"
+DEFAULT_TIMEOUT = 300
+DEFAULT_NUM_CTX = 8192
+
+# The default of Ollama is unlimited: a model that never stops thinking
+# would then end in a timeout and lose its metrics.
+DEFAULT_NUM_PREDICT = 7000
+
+PS_TIMEOUT = 15
+DEFAULT_REPETITIONS = 3
+
+# A request that takes this much longer than its timeout
+# was running while the computer was suspended.
+SUSPENSION_MARGIN_SECONDS = 60
+
+# SetThreadExecutionState flags of Windows.
+ES_CONTINUOUS = 0x80000000
+ES_SYSTEM_REQUIRED = 0x00000001
+ES_DISPLAY_REQUIRED = 0x00000002
+
+SAVE_ATTEMPTS = 5
+SAVE_RETRY_SECONDS = 1
 DEFAULT_KEEP_ALIVE = "10m"
 DEFAULT_SAVE_AFTER_REQUEST = True
 
@@ -215,6 +240,36 @@ def validate_config(config):
     ):
         raise ValueError("'request_timeout_seconds' must be positive.")
 
+    num_ctx = benchmark.get("num_ctx", DEFAULT_NUM_CTX)
+
+    if (
+        isinstance(num_ctx, bool)
+        or not isinstance(num_ctx, int)
+        or num_ctx <= 0
+    ):
+        raise ValueError("'num_ctx' must be a positive integer.")
+
+    num_predict = benchmark.get("num_predict", DEFAULT_NUM_PREDICT)
+
+    if (
+        isinstance(num_predict, bool)
+        or not isinstance(num_predict, int)
+        or not 0 < num_predict < num_ctx
+    ):
+        raise ValueError(
+            f"'num_predict' ({num_predict}) must be a positive integer "
+            f"smaller than 'num_ctx' ({num_ctx})."
+        )
+
+    repetitions = benchmark.get("repetitions", DEFAULT_REPETITIONS)
+
+    if (
+        isinstance(repetitions, bool)
+        or not isinstance(repetitions, int)
+        or repetitions <= 0
+    ):
+        raise ValueError("'repetitions' must be a positive integer.")
+
     delay = benchmark.get("delay_between_requests")
 
     if (
@@ -272,7 +327,7 @@ def get_ollama_host(config):
     return (
         ollama_config.get("host")
         or os.environ.get("OLLAMA_HOST")
-        or "http://localhost:11434"
+        or DEFAULT_HOST
     )
     
     
@@ -565,6 +620,44 @@ def collect_hardware():
     }
 
 # ============================================================
+# SLEEP PREVENTION
+# ============================================================
+
+def set_execution_state(flags):
+    """Return the previous state, or 0 when Windows refuses."""
+
+    import ctypes
+
+    function = ctypes.windll.kernel32.SetThreadExecutionState
+    function.argtypes = [ctypes.c_uint32]
+    function.restype = ctypes.c_uint32
+
+    return function(flags)
+
+
+@contextmanager
+def prevent_sleep():
+    """
+    Keep Windows awake during a run. The display stays on too, because
+    a Modern Standby computer goes to standby when its display turns off.
+    """
+
+    if platform.system() != "Windows":
+        yield
+        return
+
+    if not set_execution_state(
+        ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED
+    ):
+        print("\nWARNING: Windows may go to sleep during this run.")
+
+    try:
+        yield
+
+    finally:
+        set_execution_state(ES_CONTINUOUS)
+
+# ============================================================
 # OLLAMA MONITORING
 # ============================================================
 
@@ -607,6 +700,53 @@ def show_ollama_ps(ollama_path):
         print(
             f"\nOllama monitoring unavailable: {sanitize_error_message(error)}"
         )
+
+
+def get_full_name(model):
+    return model if ":" in model else f"{model}:latest"
+
+
+def get_loaded_models(ps_client):
+    """Return the models that Ollama has loaded, or None when unknown."""
+
+    try:
+        return list(ps_client.ps().models)
+
+    except Exception as error:
+        print(f"\nLoaded models unavailable: {sanitize_error_message(error)}")
+
+    return None
+
+
+def get_placement(loaded_models, model):
+    """
+    Return how much of the loaded model is in GPU memory,
+    or None when that is not known.
+    """
+
+    for loaded in loaded_models or []:
+
+        if get_full_name(model) in (loaded.model, loaded.name):
+
+            return {
+                "size_bytes": loaded.size,
+                "size_vram_bytes": loaded.size_vram,
+                "context_length": loaded.context_length,
+            }
+
+    return None
+
+
+def get_other_models(loaded_models, expected_models):
+    """Return the names of the loaded models that are not expected."""
+
+    expected = {get_full_name(model) for model in expected_models}
+
+    return [
+        str(loaded.model or loaded.name)
+        for loaded in loaded_models or []
+        if expected.isdisjoint((loaded.model, loaded.name))
+    ]
 
 # ============================================================
 # METRICS
@@ -708,9 +848,6 @@ def classify_completion(done_reason):
     elif done_reason == "stop":
         completion_status = "completed"
 
-    elif done_reason is None:
-        completion_status = "not_returned"
-
     else:
         completion_status = "unknown"
 
@@ -731,6 +868,8 @@ def ask_model(
     model,
     question,
     temperature,
+    num_ctx,
+    num_predict,
     keep_alive,
     retain_thinking=False,
 ):
@@ -749,6 +888,8 @@ def ask_model(
         ],
         options={
             "temperature": temperature,
+            "num_ctx": num_ctx,
+            "num_predict": num_predict,
         },
         keep_alive=keep_alive,
     )
@@ -810,6 +951,7 @@ def create_request_record(
     model,
     question,
     temperature,
+    repetition,
     inference_phase,
 ):
     if inference_phase not in INFERENCE_PHASES:
@@ -826,6 +968,8 @@ def create_request_record(
         "model": model,
 
         "question": question["question"],
+
+        "repetition": repetition,
 
         "temperature": temperature,
 
@@ -849,7 +993,13 @@ def create_request_record(
 
         "request_latency_seconds": None,
 
+        "wall_time_seconds": None,
+
+        "interrupted_by_suspension": False,
+
         "metrics": {},
+
+        "placement": None,
 
         "model_returned": None,
 
@@ -859,7 +1009,7 @@ def create_request_record(
     }
 
 
-def save_results(results_file, run_data):
+def write_results(results_file, run_data):
 
     temporary_file = results_file.with_suffix(".tmp")
 
@@ -880,6 +1030,26 @@ def save_results(results_file, run_data):
         os.fsync(file.fileno())
 
     temporary_file.replace(results_file)
+
+
+def save_results(results_file, run_data):
+    """
+    Save the run. Another program, such as OneDrive, can lock the
+    file for a moment, so a refused write is tried again.
+    """
+
+    for attempt in range(1, SAVE_ATTEMPTS + 1):
+
+        try:
+            write_results(results_file, run_data)
+            return
+
+        except PermissionError:
+
+            if attempt == SAVE_ATTEMPTS:
+                raise
+
+            time.sleep(SAVE_RETRY_SECONDS)
 
 # ============================================================
 # EXECUTION SUMMARY
@@ -928,28 +1098,34 @@ def create_all_request_records(
     models,
     questions,
     temperature,
+    repetitions,
 ):
 
     results = []
 
     for model in models:
 
-        for index, question in enumerate(questions):
+        # The whole question list is repeated, so that identical
+        # prompts are not sent back to back.
+        for repetition in range(1, repetitions + 1):
 
-            inference_phase = (
-                "cold_start_candidate"
-                if index == 0
-                else "warm_inference"
-            )
+            for index, question in enumerate(questions):
 
-            result = create_request_record(
-                model=model,
-                question=question,
-                temperature=temperature,
-                inference_phase=inference_phase,
-            )
+                inference_phase = (
+                    "cold_start_candidate"
+                    if repetition == 1 and index == 0
+                    else "warm_inference"
+                )
 
-            results.append(result)
+                result = create_request_record(
+                    model=model,
+                    question=question,
+                    temperature=temperature,
+                    repetition=repetition,
+                    inference_phase=inference_phase,
+                )
+
+                results.append(result)
 
     return results
 
@@ -970,7 +1146,12 @@ def create_run_structure(
 
     temperature = benchmark_config["temperature"]
 
-    planned_count = len(models) * len(questions)
+    repetitions = benchmark_config.get(
+        "repetitions",
+        DEFAULT_REPETITIONS,
+    )
+
+    planned_count = len(models) * len(questions) * repetitions
 
     retain_thinking = benchmark_config.get(
         "retain_thinking",
@@ -981,6 +1162,7 @@ def create_run_structure(
         models=models,
         questions=questions,
         temperature=temperature,
+        repetitions=repetitions,
     )
 
     return {
@@ -1011,6 +1193,15 @@ def create_run_structure(
                 "request_timeout_seconds",
                 DEFAULT_TIMEOUT,
             ),
+            "num_ctx": benchmark_config.get(
+                "num_ctx",
+                DEFAULT_NUM_CTX,
+            ),
+            "num_predict": benchmark_config.get(
+                "num_predict",
+                DEFAULT_NUM_PREDICT,
+            ),
+            "repetitions": repetitions,
             "keep_alive": benchmark_config.get(
                 "keep_alive",
                 DEFAULT_KEEP_ALIVE,
@@ -1049,6 +1240,7 @@ def create_run_structure(
 
 def run_benchmark(
     client,
+    ps_client,
     ollama_path,
     run,
     results_file,
@@ -1064,6 +1256,18 @@ def run_benchmark(
 
     try:
 
+        other_models = get_other_models(
+            get_loaded_models(ps_client),
+            run["configuration"]["models"],
+        )
+
+        if other_models:
+            print(
+                f"\nWARNING: loaded but not in the config: "
+                f"{', '.join(other_models)}. Another program may be using "
+                f"Ollama, latency can be unreliable."
+            )
+
         for index, result in enumerate(results):
 
             model = result["model"]
@@ -1071,6 +1275,10 @@ def run_benchmark(
             print("\n" + "#" * 75)
             print(f"MODEL: {model}")
             print(f"QUESTION: {result['question_id']}")
+            print(
+                f"REPETITION: {result['repetition']} of "
+                f"{run['configuration']['repetitions']}"
+            )
             print(f"PHASE: {result['inference_phase']}")
             print("#" * 75)
 
@@ -1086,6 +1294,8 @@ def run_benchmark(
 
             result["request_started_at"] = datetime.now().astimezone().isoformat()
 
+            wall_start = time.time()
+
             try:
 
                 request_data = ask_model(
@@ -1093,6 +1303,8 @@ def run_benchmark(
                     model=model,
                     question=result["question"],
                     temperature=result["temperature"],
+                    num_ctx=run["configuration"]["num_ctx"],
+                    num_predict=run["configuration"]["num_predict"],
                     keep_alive=keep_alive,
                     retain_thinking=retain_thinking,
                 )
@@ -1103,19 +1315,6 @@ def run_benchmark(
                     result["status"] = "success"
                 else:
                     result["status"] = "empty_response"
-
-                print(
-                    f"\nRequest latency: "
-                    f"{result['request_latency_seconds']} sec"
-                )
-
-                print(
-                    f"Completion status: "
-                    f"{result['completion_status']}"
-                )
-
-                print("\nAnswer:")
-                print(result["answer"] or "(EMPTY RESPONSE)")
 
             except Exception as error:
 
@@ -1140,10 +1339,43 @@ def run_benchmark(
                     f"\n{result['status'].upper()}: {sanitize_error_message(error)}"
                 )
 
+            # Printing is outside "try": it must not turn an answer into an error.
+            else:
+
+                print(
+                    f"\nRequest latency: "
+                    f"{result['request_latency_seconds']} sec"
+                )
+
+                print(
+                    f"Completion status: "
+                    f"{result['completion_status']}"
+                )
+
+                print("\nAnswer:")
+                print(result["answer"] or "(EMPTY RESPONSE)")
+
             finally:
 
                 result["request_finished_at"] = (
                     datetime.now().astimezone().isoformat()
+                )
+
+                result["wall_time_seconds"] = round(
+                    time.time() - wall_start,
+                    3,
+                )
+
+                result["interrupted_by_suspension"] = (
+                    result["wall_time_seconds"]
+                    > run["configuration"]["request_timeout_seconds"]
+                    + SUSPENSION_MARGIN_SECONDS
+                )
+
+            if result["interrupted_by_suspension"]:
+                print(
+                    "\nWARNING: the computer was suspended "
+                    "during this request."
                 )
 
             run["execution_summary"] = build_execution_summary(
@@ -1153,9 +1385,40 @@ def run_benchmark(
 
             if save_after_request:
 
-                save_results(results_file, run)
+                try:
+                    save_results(results_file, run)
+                    print("\nResult saved.")
 
-                print("\nResult saved.")
+                # The next save writes all results again.
+                except OSError as error:
+                    print(
+                        f"\nWARNING: result not saved yet: "
+                        f"{sanitize_error_message(error)}"
+                    )
+
+            # After saving: a hanging server must not delay the answer.
+            # The next save, at the latest the final one, adds the placement.
+            loaded_models = get_loaded_models(ps_client)
+            result["placement"] = get_placement(loaded_models, model)
+
+            other_models = get_other_models(loaded_models, [model])
+
+            if other_models:
+                print(
+                    f"\nWARNING: other models are loaded: "
+                    f"{', '.join(other_models)}. They can slow down or "
+                    f"evict {model}."
+                )
+
+            if (
+                loaded_models is not None
+                and result["placement"] is None
+                and result["status"] in {"success", "empty_response"}
+            ):
+                print(
+                    f"\nWARNING: {model} is no longer loaded after its "
+                    f"request. Another program may be using Ollama."
+                )
 
             print("\nAfter request:")
 
@@ -1205,7 +1468,21 @@ def run_benchmark(
             run["run_status"] = "failed"
 
         if run["run_status"] == "running":
-            run["run_status"] = "completed"
+
+            if all(
+                result["status"] in {"timeout", "error"}
+                for result in results
+            ):
+                run["run_status"] = "failed"
+
+                run["run_error"] = {
+                    "type": "AllRequestsFailed",
+                    "message": "Every request ended in a timeout or error.",
+                    "stage": "requests",
+                }
+
+            else:
+                run["run_status"] = "completed"
 
         run["execution_summary"] = build_execution_summary(
             results,
@@ -1217,6 +1494,8 @@ def run_benchmark(
     print("\n" + "=" * 75)
     print("BENCHMARK FINISHED")
     print("=" * 75)
+
+    print(f"\nRun status: {run['run_status']}")
 
     print("\nExecution summary:")
     print(run["execution_summary"])
@@ -1231,6 +1510,10 @@ def run_benchmark(
 # ============================================================
 
 def main():
+
+    # A redirected Windows console cannot encode every character.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
 
     # --------------------------------------------------------
     # CONFIGURATION
@@ -1334,7 +1617,10 @@ def main():
     print(f"\nRun ID: {run['run_id']}")
     print(f"Models: {', '.join(models)}")
     print(f"Questions: {len(questions)}")
+    print(f"Repetitions: {run['configuration']['repetitions']}")
     print(f"Temperature: {temperature}")
+    print(f"Context: {run['configuration']['num_ctx']} tokens")
+    print(f"Output limit: {run['configuration']['num_predict']} tokens")
     print(f"Timeout: {timeout} seconds")
     print(f"Keep alive: {keep_alive}")
     print(f"Save after request: {save_after_request}")
@@ -1360,6 +1646,13 @@ def main():
         client = Client(
             host=ollama_host,
             timeout=timeout,
+        )
+
+        # A separate client, so that a hanging server is not
+        # waited for with the long inference timeout again.
+        ps_client = Client(
+            host=ollama_host,
+            timeout=PS_TIMEOUT,
         )
 
     except Exception as error:
@@ -1388,16 +1681,18 @@ def main():
     # BENCHMARK EXECUTION
     # --------------------------------------------------------
 
-    run_benchmark(
-        client=client,
-        ollama_path=ollama_path,
-        run=run,
-        results_file=results_file,
-        delay=delay,
-        keep_alive=keep_alive,
-        save_after_request=save_after_request,
-        retain_thinking=retain_thinking,
-    )
+    with prevent_sleep():
+        run_benchmark(
+            client=client,
+            ps_client=ps_client,
+            ollama_path=ollama_path,
+            run=run,
+            results_file=results_file,
+            delay=delay,
+            keep_alive=keep_alive,
+            save_after_request=save_after_request,
+            retain_thinking=retain_thinking,
+        )
 
 
 if __name__ == "__main__":
