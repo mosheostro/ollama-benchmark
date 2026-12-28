@@ -994,7 +994,7 @@ class RepetitionTest(unittest.TestCase):
 
         self.assertEqual(
             {
-                "total": 4, "passed": 1, "mixed": 2,
+                "total": 4, "passed": 1, "correct": 1, "mixed": 2,
                 "base": {"total": 4, "passed": 1},
                 "hard": {"total": 0, "passed": 0},
             },
@@ -1008,9 +1008,10 @@ class RepetitionTest(unittest.TestCase):
 
         table = printed(analyzer.print_judgment_table, summary, {}, {})
         self.assertRegex(
-            table, r"MODEL\s+Q PASSED\s+BASE \(Q\)\s+HARD \(H\)\s+Q MIXED"
+            table,
+            r"MODEL\s+Q PASSED\s+Q CORRECT\s+BASE \(Q\)\s+HARD \(H\)\s+Q MIXED"
         )
-        self.assertRegex(table, r"m\s+1/4\s+1/4\s+N/A\s+2\s")
+        self.assertRegex(table, r"m\s+1/4\s+1/4\s+1/4\s+N/A\s+2\s")
 
         findings = printed(analyzer.print_findings, evaluations)
         self.assertIn("Q08 | m | FAIL | repetition 2", findings)
@@ -1029,14 +1030,31 @@ class RepetitionTest(unittest.TestCase):
         )
         self.assertEqual(
             {
-                "total": 6, "passed": 1, "mixed": 0,
+                "total": 6, "passed": 1, "correct": 2, "mixed": 0,
                 "base": {"total": 2, "passed": 1},
                 "hard": {"total": 4, "passed": 0},
             },
             summary["m"]["questions"],
         )
         table = printed(analyzer.print_judgment_table, summary, {}, {})
-        self.assertRegex(table, r"m\s+1/6\s+1/2\s+0/4\s+0\s")
+        self.assertRegex(table, r"m\s+1/6\s+2/6\s+1/2\s+0/4\s+0\s")
+
+    def test_correct_ignores_the_format_in_every_repetition(self):
+        def count(*answers):
+            _, summary = evaluate_records(*(
+                make_record(answer, "H09", number, repetition=number)
+                for number, answer in enumerate(answers, 1)
+            ))
+            questions = summary["m"]["questions"]
+            return questions["passed"], questions["correct"]
+
+        minor = "Half of 90:\n45"
+        self.assertEqual((1, 1), count("45", "45"))
+        self.assertEqual((0, 1), count("45", minor))
+        self.assertEqual((0, 1), count(minor, minor))
+        self.assertEqual((0, 0), count("45", "90"))
+        self.assertEqual((0, 0), count("45", "It is 45 days."))
+        self.assertEqual((0, 0), count(minor, ""))
 
     def test_pending_repetitions_are_not_a_mixed_result(self):
         _, summary = evaluate_records(
@@ -1045,7 +1063,7 @@ class RepetitionTest(unittest.TestCase):
         )
         self.assertEqual(
             {
-                "total": 1, "passed": 0, "mixed": 0,
+                "total": 1, "passed": 0, "correct": 0, "mixed": 0,
                 "base": {"total": 1, "passed": 0},
                 "hard": {"total": 0, "passed": 0},
             },
@@ -1058,7 +1076,7 @@ class RepetitionTest(unittest.TestCase):
         self.assertIsNone(evaluations[0]["repetition"])
         self.assertEqual(
             {
-                "total": 1, "passed": 0, "mixed": 0,
+                "total": 1, "passed": 0, "correct": 0, "mixed": 0,
                 "base": {"total": 1, "passed": 0},
                 "hard": {"total": 0, "passed": 0},
             },

@@ -182,7 +182,7 @@ For each model, report:
 -   `not_evaluated_total`
 -   `total` (all requests)
 -   `pass_rate_percent`
--   `questions`: `total`, `passed`, `mixed`, `base`, `hard`
+-   `questions`: `total`, `passed`, `correct`, `mixed`, `base`, `hard`
 -   `by_question`: the four judgments and `not_evaluated` per question ID
 -   `execution_failures`: requests with status `timeout` or `error`, without
     the suspended ones
@@ -205,7 +205,11 @@ counts against the model, whatever the cause.
 independent evidence:
 
 -   `total`: distinct question IDs.
--   `passed`: questions with `PASS` in every repetition.
+-   `passed` (`Q PASSED`): questions with `PASS` in every repetition: correct
+    and in the requested format.
+-   `correct` (`Q CORRECT`): questions with `PASS` or `MINOR_VIOLATION` in
+    every repetition: correct, the format is ignored. `MANUAL_REVIEW` does not
+    count until a person has reviewed it.
 -   `mixed`: questions whose repetitions have different outcomes. Not
     evaluated is an outcome; pending and suspended repetitions are ignored.
 -   `base` and `hard`: `total` and `passed` of the questions whose ID starts

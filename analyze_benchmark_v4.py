@@ -2324,6 +2324,16 @@ def build_summary(
             if all(e.get("judgment") == "PASS" for e in group)
         ]
 
+        # Correct ignores the format; passed does not.
+        correct_questions = [
+            question_id
+            for question_id, group in repetitions.items()
+            if all(
+                e.get("judgment") in {"PASS", "MINOR_VIOLATION"}
+                for e in group
+            )
+        ]
+
         def count_questions(prefix):
             return {
                 "total": sum(
@@ -2383,6 +2393,7 @@ def build_summary(
             "questions": {
                 "total": len(repetitions),
                 "passed": len(passed_questions),
+                "correct": len(correct_questions),
                 "mixed": mixed_questions,
                 "base": count_questions("Q"),
                 "hard": count_questions("H"),
@@ -2648,13 +2659,14 @@ def print_judgment_table(
 ) -> None:
 
     print()
-    print("=" * 180)
+    print("=" * 191)
     print("MODEL JUDGMENT SUMMARY")
-    print("=" * 180)
+    print("=" * 191)
 
     print(
         f"{'MODEL':<22}"
         f"{'Q PASSED':>10}"
+        f"{'Q CORRECT':>11}"
         f"{'BASE (Q)':>10}"
         f"{'HARD (H)':>10}"
         f"{'Q MIXED':>9}"
@@ -2673,7 +2685,7 @@ def print_judgment_table(
         f"{'AVG CHARS':>12}"
     )
 
-    print("-" * 180)
+    print("-" * 191)
 
     def format_value(value, decimals=1):
         return (
@@ -2703,6 +2715,9 @@ def print_judgment_table(
         )
 
         answered = f"{values['evaluated_total']}/{values['total']}"
+        correct = (
+            f"{values['questions']['correct']}/{values['questions']['total']}"
+        )
 
         questions = values["questions"]
 
@@ -2722,6 +2737,7 @@ def print_judgment_table(
         print(
             f"{model:<22}"
             f"{format_passed(questions):>10}"
+            f"{correct:>11}"
             f"{format_passed(questions['base']):>10}"
             f"{format_passed(questions['hard']):>10}"
             f"{questions['mixed']:>9}"
@@ -2740,7 +2756,7 @@ def print_judgment_table(
             f"{format_value(average_chars):>12}"
         )
 
-    print("-" * 180)
+    print("-" * 191)
 
     for model, values in summary.items():
         overhead = get_overhead(model) or 0
