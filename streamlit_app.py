@@ -47,6 +47,10 @@ VERDICTS = {
 }
 MIXED_COLOUR = "rgba(140, 100, 190, 0.32)"
 
+# Readable on the light and on the dark background.
+CHART_POINT = "#3E8FA8"
+CHART_LABEL = "#747D82"
+
 # button label: question, answer
 EXAMPLES = {
     "Mentions Paris, says Lyon": (
@@ -226,12 +230,12 @@ def show_plain(text):
     st.code(plain(text), language=None, wrap_lines=True)
 
 
-def format_date(started_at):
+def format_date(started_at, month="%B"):
     try:
         moment = datetime.fromisoformat(started_at)
     except (TypeError, ValueError):
         return "unknown date"
-    return f"{moment.day} {moment:%B %Y, %H:%M}"
+    return f"{moment.day} {moment.strftime(month)} {moment:%Y, %H:%M}"
 
 
 def format_seconds(seconds):
@@ -277,8 +281,8 @@ def pick_run():
     ]
     labels = {
         run["name"]: (
-            f"{format_date(run['started_at'])}, "
-            f"{run['models']} model{'s' if run['models'] != 1 else ''}"
+            f"{format_date(run['started_at'], '%b')} "
+            f"({run['models']})"
         )
         for run in runs
     }
@@ -295,7 +299,7 @@ def pick_run():
             return FEATURED_RUN
 
         name = st.selectbox(
-            "Benchmark run",
+            "Benchmark run (number of models)",
             options,
             format_func=lambda name: (
                 "Featured: " if name == FEATURED_RUN else ""
@@ -342,8 +346,9 @@ def overview_page():
         f"{format_gigabytes(run['ram_bytes'])} RAM  \n"
         f"**{'Featured run' if name == FEATURED_RUN else 'Selected run'}:** "
         f"{format_date(run['started_at'])}, "
-        f"each question asked {run['repetitions']} "
-        f"time{'s' if run['repetitions'] != 1 else ''} per model, "
+        f"each question asked "
+        f"{'once' if run['repetitions'] == 1 else str(run['repetitions']) + ' times'} "
+        f"per model, "
         f"{answered} of {len(run['records'])} requests answered"
     )
 
@@ -427,8 +432,8 @@ def show_run_warnings(run):
             or run["summary"][model]["suspended"]
         ):
             st.warning(
-                f"{model}: the times in this run are unreliable, because the "
-                "measurement was disturbed. The verdicts are not affected."
+                f"{model}: something disturbed the timing in this run. "
+                "Do not compare its speed."
             )
 
 
@@ -460,6 +465,7 @@ def show_speed_chart(table, question_count):
             "correct:Q",
             title="Questions correct",
             scale=alt.Scale(domain=[0, question_count]),
+            axis=alt.Axis(tickMinStep=1, tickCount=5),
         ),
         tooltip=[
             alt.Tooltip("Model:N"),
@@ -469,10 +475,11 @@ def show_speed_chart(table, question_count):
         ],
     )
     chart = (
-        base.mark_circle(size=130, opacity=1)
-        + base.mark_text(align="left", dx=10, fontSize=12).encode(
-            text="Model:N"
-        )
+        base.mark_circle(size=130, opacity=1, color=CHART_POINT)
+        + base.mark_text(
+            align="left", dx=10, fontSize=12, fontWeight=600,
+            color=CHART_LABEL,
+        ).encode(text="Model:N")
     ).properties(height=380)
 
     st.altair_chart(
@@ -699,7 +706,9 @@ def scorer_page():
     with st.container(border=True):
         show_verdict(evaluation["judgment"])
         st.markdown(VERDICTS[evaluation["judgment"]][3])
+        st.markdown("**Reason**")
         st.text(plain(evaluation["reason"]))
+        st.markdown("**Evidence**")
 
         for line in evaluation["evidence"]:
             st.text(plain(f"- {line}"))
@@ -707,7 +716,7 @@ def scorer_page():
 
 CASE_STUDIES = (
     (
-        "The first scorer was wrong more often than the models",
+        "The first scorer called correct answers wrong",
         "A model that thinks aloud failed questions it had answered "
         "correctly. At the same time, wrong answers could pass.",
         "I scored 170 saved answers again. Of 23 FAIL verdicts, 20 were "
@@ -722,8 +731,8 @@ CASE_STUDIES = (
     ),
     (
         "A hidden 4096-token limit cut a model off",
-        "qwen3.5:9b returned an empty answer to a simple question and was "
-        "marked as wrong.",
+        "qwen3.5:9b returned an empty answer to a three-word question and "
+        "was marked as wrong.",
         "The request used 21 prompt tokens and 4075 generated tokens: exactly "
         "4096. The benchmark had never set a context size, so the default "
         "applied. The model spent 101 seconds thinking and never reached its "
@@ -856,7 +865,6 @@ def method_page():
         f"- It has {len(run['questions'])} questions. That is enough to find "
         "clear weaknesses, not to rank models that are close together.\n"
         "- All times come from one laptop. Other hardware gives other times.\n"
-        "- One person wrote the questions and the rules.\n"
         "- A model that thinks for a long time can run into the output limit. "
         "With a higher limit it might have answered."
     )
@@ -873,13 +881,19 @@ PAGES = (
 
 def main():
     st.set_page_config(page_title="Local LLM benchmark", layout="wide")
-    st.navigation(
-        [
-            st.Page(page, title=title, url_path=path, default=index == 0)
-            for index, (page, title, path) in enumerate(PAGES)
-        ],
-        position="top",
-    ).run()
+    pages = [
+        st.Page(page, title=title, url_path=path, default=index == 0)
+        for index, (page, title, path) in enumerate(PAGES)
+    ]
+    current = st.navigation(pages, position="top")
+    current.run()
+
+    # On a phone the navigation is hidden behind an arrow.
+    if current == pages[0]:
+        st.subheader("Look closer")
+        with st.container(horizontal=True):
+            for page in pages[1:]:
+                st.page_link(page, width="content")
 
 
 if __name__ == "__main__":
