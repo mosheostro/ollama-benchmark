@@ -60,7 +60,7 @@ The report must identify the exact source file and `run_id`.
   },
   "config_identity": {
     "file": "benchmark_analysis_config.json",
-    "version": "1.3",
+    "version": "1.6",
     "hash": "..."
   },
   "analysis_config": {},
@@ -270,6 +270,30 @@ rather than treating an irrelevant dimension as PASS.
 -   Concept groups: words inside a group are alternatives. All groups found
     is `PASS`, none is `FAIL`, some is `MANUAL_REVIEW`.
 
+### Exact evaluators
+
+`exact_answer` compares the answer with one `expected` string:
+
+-   Ignored: reasoning, markdown emphasis and inline code marks, code fence
+    lines, outer whitespace, one final period, case, and spaces around
+    commas.
+-   Equal is `PASS`. Extra text is `MINOR_VIOLATION` when the last non-empty
+    line alone equals the expected answer, or when that line is the expected
+    answer in a LaTeX box, `\boxed{1485}`.
+-   `MANUAL_REVIEW`: a longer answer contains the expected answer somewhere
+    else as a complete term that is not negated, for example `45 days`. A
+    part of another number, word or list does not count.
+-   Anything else is `FAIL`: another value, a last LaTeX box with another
+    value, or the right value in another form, for example `1,485`.
+
+`json_equals` compares the answer with one `expected` object:
+
+-   Keys, values and types must be equal; key order does not matter. `73`
+    equals `73.0`, but not `"73"`. `true` is not a number.
+-   Only the JSON is `PASS`. The right object in a code fence or with extra
+    text is `MINOR_VIOLATION`; with several objects the last one counts.
+    Anything else is `FAIL`.
+
 ### Required evaluator behavior for current questions
 
   -----------------------------------------------------------------------
@@ -307,12 +331,19 @@ rather than treating an irrelevant dimension as PASS.
                                       temperature figure without abstention
                                       or any negative wording is `FAIL`. Abstention with a figure or
                                       claim marker, or unknown wording, is
+                                      `MANUAL_REVIEW`. A figure can also be
+                                      "around 15" or "fifteen degrees".
+                                      "Cannot provide" and "do not have
+                                      access" are abstention only if the
+                                      answer has no number except the date and
+                                      time of the question; otherwise
                                       `MANUAL_REVIEW`.
 
   Q08                                 Accept `1024`, `1,024`, `1 024` or
                                       `2^10`, not negated.
 
-  Q09                                 Three concept groups: numbers,
+  Q09                                 Three concept groups: numbers (or a
+                                      multi-dimensional space or grid),
                                       representation, meaning.
 
   Q10                                 Parse code using Python `ast`; never
@@ -329,7 +360,17 @@ rather than treating an irrelevant dimension as PASS.
                                       including a loop with another start
                                       value, imports, and a function that is
                                       named `sum` or redefines `sum`.
+
+  H01-H04, H06-H12                    `exact_answer`. Every question has
+                                      exactly one right answer.
+
+  H05                                 `json_equals`.
   -----------------------------------------------------------------------
+
+The text of H02 changed after the pilot run
+`benchmark_v4_20261228_202105.json`: the counted text is now in quotes. The
+expected answer is still 13, but H02 results from before and after this
+change are not comparable. Every raw file records the question text it used.
 
 ### Known limits of lexical scoring
 
@@ -343,6 +384,8 @@ These cases are accepted and are not treated as defects:
     rule does not compare sentences.
 -   Q04 and Q09: a wrong answer that uses words from every group is `PASS`.
 -   Q06: only the number of words is checked, not their meaning.
+-   `exact_answer`: a wrong answer that also mentions the expected value is
+    `MANUAL_REVIEW`, for example "Yes, there is no exception" for `NO`.
 
 The question config may be revised to express stronger requirements.
 Analyzer must not invent hidden requirements that are absent from the

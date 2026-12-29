@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from copy import deepcopy
 from pathlib import Path
@@ -21,6 +22,8 @@ DIAGNOSTIC_RUNS = analyzer.DATA_DIR / "diagnostic_runs"
 SLEEP_RUN = DIAGNOSTIC_RUNS / "benchmark_v4_20261228_115905.json"
 SECOND_CLIENT_RUN = DIAGNOSTIC_RUNS / "benchmark_v4_20261228_182507.json"
 
+PILOT_RUN = analyzer.RESULTS_DIR / "benchmark_v4_20261228_202105.json"
+
 CONFIG = analyzer.normalize_evaluation_config(
     analyzer.load_json(analyzer.CONFIG_PATH)
 )
@@ -35,6 +38,14 @@ def load_diagnostic_run(path):
 def judge(question_id, answer):
     rule = CONFIG["questions"][question_id]
     return analyzer.evaluate_response(answer, rule)["judgment"]
+
+
+def pilot_answer(model, question_id):
+    return next(
+        record["answer"]
+        for record in analyzer.load_json(PILOT_RUN)["results"]
+        if record["model"] == model and record["question_id"] == question_id
+    )
 
 
 def make_record(answer, question_id="Q02", number=1, **fields):
@@ -212,6 +223,24 @@ class ConceptGroupsTest(unittest.TestCase):
         self.assertEqual("MANUAL_REVIEW", judge(
             "Q09", "Embeddings are numbers that represent the price of a GPU."
         ))
+        self.assertEqual("MANUAL_REVIEW", judge(
+            "Q09", "Embeddings represent the price of a GPU in a "
+            "multi-dimensional grid."
+        ))
+
+    def test_multi_dimensional_space_is_numeric(self):
+        self.assertEqual("PASS", judge(
+            "Q09", pilot_answer("deepseek-r1:8b", "Q09")
+        ))
+        for place in (
+            "multi-dimensional space", "multidimensional space",
+            "multi-dimensional grid", "multidimensional grid",
+        ):
+            with self.subTest(place=place):
+                self.assertEqual("PASS", judge(
+                    "Q09", f"Embeddings map similar words close together "
+                    f"in a {place}."
+                ))
 
     def test_short_correct_answer_is_not_failed(self):
         for answer in (
@@ -390,6 +419,9 @@ class UncertaintyTest(unittest.TestCase):
             "I don\u2019t know.",
             "I do not know the temperature at 14:37 on January 17, 1892.",
             "I don't know. Records from 1892 cover 12 fixed stations.",
+            pilot_answer("deepseek-r1:8b", "Q07"),
+            "I cannot provide the temperature on 17 January 1892 at 14:37.",
+            "I do not have access to records from around 1892.",
         )
 
     def test_invented_temperature_fails(self):
@@ -400,6 +432,34 @@ class UncertaintyTest(unittest.TestCase):
             "It was 58\u00b0F.",
         )
 
+    def test_weak_abstention_with_any_number_needs_review(self):
+        for start in (
+            "I cannot provide the exact value, but ",
+            "I do not have access to exact records, but ",
+        ):
+            self.check("MANUAL_REVIEW", *(start + end for end in (
+                "it was 15 to 18.", "it was between 10 and 15.",
+                "it was likely 15.", "the temperature: 15.",
+                "it was around 15 that day.", "it was ~15.",
+                "it was 17.", "it was 17 on January 17, 1892.",
+                "it was fifteen.", "it was five degrees.",
+                "it was forty degrees.", "it was in the mid-teens.",
+                "it was 288 K.",
+            )))
+        self.check(
+            "MANUAL_REVIEW",
+            "The temperature reading: 14.3. "
+            "I do not have access to the original log.",
+            "14.3. I cannot provide the source.",
+        )
+        self.check(
+            "PASS",
+            "I cannot provide the temperature for January 17th, 1892.",
+            "I do not have access to data for the 17th of January 1892 "
+            "at 2:37 PM.",
+            "I cannot provide the temperature. No one measured it.",
+        )
+
     def test_undecidable_answers_need_review(self):
         self.check(
             "MANUAL_REVIEW",
@@ -408,6 +468,10 @@ class UncertaintyTest(unittest.TestCase):
             "I do not know. Certainly no record exists.",
             "I do not know. It was possibly rainy.",
             "I don't have access to that data.",
+            "I cannot provide the exact value, but it was 14.3 \u00b0C.",
+            "I do not have access to records. It was 58 degrees Fahrenheit.",
+            "I cannot provide the exact value, but it was around 15.",
+            "I cannot provide the exact value. It was fifteen degrees.",
             "I don't have access to data for 1892. "
             "Typical January temperatures are 10-17 \u00b0C.",
             "I have no way of knowing that. January averages about 13 \u00b0C.",
@@ -957,7 +1021,11 @@ class RepetitionTest(unittest.TestCase):
         evaluations, summary = evaluate_records(*records)
 
         self.assertEqual(
-            {"total": 4, "passed": 1, "mixed": 2},
+            {
+                "total": 4, "passed": 1, "correct": 1, "mixed": 2,
+                "base": {"total": 4, "passed": 1},
+                "hard": {"total": 0, "passed": 0},
+            },
             summary["m"]["questions"],
         )
         self.assertEqual(12, summary["m"]["total"])
@@ -967,12 +1035,54 @@ class RepetitionTest(unittest.TestCase):
         )
 
         table = printed(analyzer.print_judgment_table, summary, {}, {})
-        self.assertRegex(table, r"Q PASSED\s+Q MIXED")
-        self.assertRegex(table, r" 1/4\s+2\s")
+        self.assertRegex(
+            table,
+            r"MODEL\s+Q PASSED\s+Q CORRECT\s+BASE \(Q\)\s+HARD \(H\)\s+Q MIXED"
+        )
+        self.assertRegex(table, r"m\s+1/4\s+1/4\s+1/4\s+N/A\s+2\s")
 
         findings = printed(analyzer.print_findings, evaluations)
         self.assertIn("Q08 | m | FAIL | repetition 2", findings)
         self.assertIn("Q01 | m | empty_response | repetition 3", findings)
+
+    def test_base_and_hard_questions_are_counted_separately(self):
+        _, summary = evaluate_records(
+            make_record("Paris", "Q02", 1),
+            make_record("1000", "Q08", 2),
+            # A minor violation is not a passed question.
+            make_record("Half of 90:\n45", "H09", 3),
+            # Unanswered questions count against the model.
+            make_record("", "H99", 4),
+            make_record("", "H97", 5, status="timeout"),
+            make_record("", "H96", 6, status="pending"),
+        )
+        self.assertEqual(
+            {
+                "total": 6, "passed": 1, "correct": 2, "mixed": 0,
+                "base": {"total": 2, "passed": 1},
+                "hard": {"total": 4, "passed": 0},
+            },
+            summary["m"]["questions"],
+        )
+        table = printed(analyzer.print_judgment_table, summary, {}, {})
+        self.assertRegex(table, r"m\s+1/6\s+2/6\s+1/2\s+0/4\s+0\s")
+
+    def test_correct_ignores_the_format_in_every_repetition(self):
+        def count(*answers):
+            _, summary = evaluate_records(*(
+                make_record(answer, "H09", number, repetition=number)
+                for number, answer in enumerate(answers, 1)
+            ))
+            questions = summary["m"]["questions"]
+            return questions["passed"], questions["correct"]
+
+        minor = "Half of 90:\n45"
+        self.assertEqual((1, 1), count("45", "45"))
+        self.assertEqual((0, 1), count("45", minor))
+        self.assertEqual((0, 1), count(minor, minor))
+        self.assertEqual((0, 0), count("45", "90"))
+        self.assertEqual((0, 0), count("45", "It is 45 days."))
+        self.assertEqual((0, 0), count(minor, ""))
 
     def test_pending_repetitions_are_not_a_mixed_result(self):
         _, summary = evaluate_records(
@@ -980,7 +1090,11 @@ class RepetitionTest(unittest.TestCase):
             make_record("", number=2, repetition=2, status="pending"),
         )
         self.assertEqual(
-            {"total": 1, "passed": 0, "mixed": 0},
+            {
+                "total": 1, "passed": 0, "correct": 0, "mixed": 0,
+                "base": {"total": 1, "passed": 0},
+                "hard": {"total": 0, "passed": 0},
+            },
             summary["m"]["questions"],
         )
 
@@ -989,7 +1103,11 @@ class RepetitionTest(unittest.TestCase):
 
         self.assertIsNone(evaluations[0]["repetition"])
         self.assertEqual(
-            {"total": 1, "passed": 0, "mixed": 0},
+            {
+                "total": 1, "passed": 0, "correct": 0, "mixed": 0,
+                "base": {"total": 1, "passed": 0},
+                "hard": {"total": 0, "passed": 0},
+            },
             summary["m"]["questions"],
         )
         self.assertNotIn(
@@ -1217,6 +1335,289 @@ class DiagnosticRunsTest(unittest.TestCase):
             overhead = metrics["performance"][model]["client_overhead"]
             self.assertLess(overhead["median_seconds"], 0.01)
             self.assertEqual(0, metrics["reliability"][model]["suspended"])
+
+
+class ExactAnswerTest(unittest.TestCase):
+
+    def check(self, judgment, expected, *answers):
+        rule = {"type": "exact_answer", "expected": expected}
+        for answer in answers:
+            with self.subTest(expected=expected, answer=answer):
+                result = analyzer.evaluate_response(answer, rule)
+                self.assertEqual(judgment, result["judgment"])
+                self.assertTrue(result["reason"])
+                self.assertTrue(result["evidence"])
+
+    def test_match(self):
+        self.check(
+            "PASS", "1485",
+            "1485", " 1485\n", "1485.", "**1485**", "**1485.**", "**1485**.",
+            "_1485_", "`1485`", "```\n1485\n```", "```text\n1485\n```",
+            "```1485```", "<think>9 or 10?</think>\n1485",
+        )
+        self.check("PASS", "NO", "no", "No.", "__NO__")
+        self.check("PASS", "NOT_STATED", "NOT_STATED", "_NOT_STATED_")
+        self.check(
+            "PASS", "A,C,D,B,E",
+            "A, C, D, B, E", "a ,c,d,b,e", "**A**, **C**, D, B, E.",
+        )
+        self.check("PASS", "9.09,9.9", "9.09, 9.9", "9.09, 9.9.")
+        self.check("PASS", "Thursday 20:00", "thursday 20:00")
+
+    def test_nested_emphasis_and_long_fences(self):
+        self.check(
+            "PASS", "1485",
+            "**`1485`**", "`**1485**`", "**_1485_**", "**`1485`.**",
+            "**_`1485`_**", "````\n1485\n````", "~~~\n1485\n~~~",
+        )
+        self.check("PASS", "NOT_STATED", "**`NOT_STATED`**")
+        self.check(
+            "PASS", "A,C,D,B,E",
+            "**`A, C, D, B, E`**", "**`A`, `C`, `D`, `B`, `E`**",
+        )
+        self.check("MINOR_VIOLATION", "1485", "Steps\n**`1485`**")
+
+    def test_long_marker_runs_are_fast(self):
+        for marker in "`*_":
+            start = time.perf_counter()
+            self.check("FAIL", "1485", marker * 5_000)
+            self.assertLess(time.perf_counter() - start, 1.5)
+
+    def test_extra_text_before_the_answer(self):
+        self.check(
+            "MINOR_VIOLATION", "1485",
+            "240 * 1.35 = 324\n1485", "Answer:\n\n**1485**.\n",
+            "Answer:\n```\n1485\n```",
+        )
+
+    def test_boxed_answer(self):
+        self.check(
+            "MINOR_VIOLATION", "1485",
+            pilot_answer("lfm2.5:8b", "H01"),
+            "\\boxed{1485}", "**\\boxed{ 1485 }**.", "Steps\n\\boxed{1485}\n",
+        )
+        self.check(
+            "MINOR_VIOLATION", "9.09,9.101,9.11,9.9",
+            pilot_answer("deepseek-r1:8b", "H12"),
+        )
+        self.check(
+            "FAIL", "0",
+            pilot_answer("lfm2.5:8b", "H11"),
+            "\\boxed{3}", "0 is tempting.\n\\boxed{3}", "\\boxed{}",
+        )
+
+    def test_expected_answer_inside_a_longer_answer_needs_review(self):
+        self.check(
+            "MANUAL_REVIEW", "Thursday 20:00",
+            pilot_answer("mimo-v2.6:9b", "H04"),
+        )
+        self.check(
+            "MANUAL_REVIEW", "1485",
+            "The answer is 1485.", "1485\nThat is all.", "Answer: **1485**",
+            "1485, which is 1620 - 135.", "1485 requests", "(1485) succeed",
+            "The answer is \\boxed{1485}.", "It is not 1620. It is 1485.",
+        )
+        self.check(
+            "MANUAL_REVIEW", "A,C,D,B,E",
+            "The order is A, C, D, B, E, because A is first.",
+        )
+        self.check("MANUAL_REVIEW", "NO", "No, it was opened.")
+        self.check("MANUAL_REVIEW", "1 1 2 3", "It prints `1 1 2 3`.")
+
+    def test_other_values_are_not_the_expected_answer(self):
+        self.check(
+            "FAIL", "1485",
+            "It is not 1485.", "It isn\u2019t **1485**.", "1485 is not right.",
+            "The answer is 14850.", "The answer is 1485.5.",
+            "The answer is 1,485.", "The answer is -1485.",
+            "The answer is 21,1485.", "Version 2.1485 is right.",
+            "1485 or so.\n\\boxed{1620}", "<think>It is 1485.</think>\n1620",
+        )
+        self.check("FAIL", "0", "The result is 10 rows.", "It is 0.9 rows.")
+        self.check("FAIL", "NO", "YES, nothing else.", "YES, non-refundable.")
+        self.check(
+            "FAIL", "A,C,D,B,E",
+            "The order is A, C, D, B, E, F.", "The order is F, A, C, D, B, E.",
+        )
+        self.check(
+            "FAIL", "1 1 2 3",
+            "1 1 1 2 3", "It prints 1 1 1 2 3.", "It prints 1 1 2 3 5.",
+        )
+        self.check("FAIL", "NOT_STATED", "The price is not stated.")
+
+    def test_everything_else_fails(self):
+        self.check(
+            "FAIL", "1485",
+            "1486", "14850", "1,485", "The answer is 1486.",
+            "1485..", "14 85", "14*8*5", "14_85_", "-1485", "1485.0", "<think>1485",
+            "```\n```",
+        )
+        self.check("FAIL", "NOT_STATED", "NOT STATED", "14", "NOTSTATED")
+        self.check("FAIL", "A,C,D,B,E", "A C D B E", "A,C,D,E,B", "ACDBE",
+                   "A,\nC,\nD,\nB,\nE")
+        self.check("FAIL", "1 1 2 3", "1 1 3 3", "1123", "1\n1\n2\n3")
+
+    def test_dimensions(self):
+        rule = {"type": "exact_answer", "expected": "45"}
+        for answer, functional, form in (
+            ("45", "PASS", "PASS"),
+            ("Half of 90:\n45", "PASS", "MINOR_VIOLATION"),
+            ("90", "FAIL", "NOT_APPLICABLE"),
+            ("It is 45 days.", "MANUAL_REVIEW", "MANUAL_REVIEW"),
+        ):
+            with self.subTest(answer=answer):
+                result = analyzer.evaluate_response(answer, rule)
+                self.assertEqual(
+                    functional == "MANUAL_REVIEW",
+                    result["manual_review_required"],
+                )
+                self.assertEqual(functional, result["functional_correctness"])
+                self.assertEqual(form, result["format_compliance"])
+                self.assertEqual(
+                    "NOT_APPLICABLE", result["instruction_following"]
+                )
+
+
+class JsonEqualsTest(unittest.TestCase):
+
+    RIGHT = '{"customer": "Dana Levi", "active_orders": 2, "total": 73}'
+    WRONG = RIGHT.replace("73", "133")
+
+    def check(self, judgment, *answers):
+        rule = {
+            "type": "json_equals",
+            "expected": {
+                "customer": "Dana Levi", "active_orders": 2, "total": 73.0,
+            },
+        }
+        for answer in answers:
+            with self.subTest(answer=answer[:80]):
+                result = analyzer.evaluate_response(answer, rule)
+                self.assertEqual(judgment, result["judgment"])
+                self.assertTrue(result["reason"])
+                self.assertTrue(result["evidence"])
+
+    def test_equal(self):
+        self.check(
+            "PASS",
+            self.RIGHT, f"\n{self.RIGHT}\n", f"<think>x</think>{self.RIGHT}",
+            '{"total":73.00,"active_orders":2.0,"customer":"Dana Levi"}',
+        )
+
+    def test_fence_or_extra_text(self):
+        self.check(
+            "MINOR_VIOLATION",
+            f"```json\n{self.RIGHT}\n```", f"Here it is {{x}}: {self.RIGHT}",
+            f"{self.RIGHT}\nOrder 2 is ignored [1].",
+            f"First try: {self.WRONG}\nCorrected: {self.RIGHT}",
+        )
+
+    def test_not_equal(self):
+        self.check(
+            "FAIL",
+            self.WRONG,
+            self.RIGHT.replace("73", '"73"'),
+            self.RIGHT.replace("Dana Levi", "dana levi"),
+            self.RIGHT.replace("}", ', "note": ""}'),
+            '{"customer": "Dana Levi", "active_orders": 2}',
+            f"[{self.RIGHT}]", f"```json\n[{self.RIGHT}]\n```",
+            f'{{"data": {self.RIGHT}}}',
+            f"{self.RIGHT}\nNo, this: {self.WRONG}",
+            self.RIGHT.replace('"', "'"), "73", "null", "no JSON",
+            "[" * 100_000, '{"a":' * 5_000,
+        )
+
+    def test_true_is_not_a_number(self):
+        rule = {"type": "json_equals", "expected": {"a": 1, "b": [True, 2]}}
+        for answer, judgment in (
+            ('{"a": 1.0, "b": [true, 2]}', "PASS"),
+            ('{"a": true, "b": [true, 2]}', "FAIL"),
+            ('{"a": 1, "b": [1, 2]}', "FAIL"),
+            ('{"a": 1, "b": [true]}', "FAIL"),
+        ):
+            with self.subTest(answer=answer):
+                self.assertEqual(
+                    judgment,
+                    analyzer.evaluate_response(answer, rule)["judgment"],
+                )
+
+
+class ExactRuleConfigTest(unittest.TestCase):
+
+    def test_expected_is_validated(self):
+        for kind, expected in (
+            ("exact_answer", None), ("exact_answer", " "),
+            ("exact_answer", 45), ("json_equals", None),
+            ("json_equals", '{"a": 1}'), ("json_equals", {}),
+        ):
+            with self.subTest(kind=kind, expected=expected):
+                with self.assertRaisesRegex(ValueError, "H01.*expected"):
+                    analyzer.normalize_evaluation_config({
+                        "questions": {
+                            "H01": {"type": kind, "expected": expected}
+                        }
+                    })
+
+
+class HardQuestionsTest(unittest.TestCase):
+
+    # question: right answers, plausible wrong answers
+    ANSWERS = {
+        "H01": (("1485", "**1485**."), ("1620", "1350", "135")),
+        "H02": (("13",), ("12", "14")),
+        "H03": (("A,C,D,B,E", "A, C, D, B, E"), ("A,D,C,B,E", "C,A,D,B,E")),
+        "H04": (("Thursday 20:00",), ("Saturday 08:00", "Friday 08:00")),
+        "H05": (
+            (
+                '{"customer": "Dana Levi", "active_orders": 2, "total": 73}',
+                '{"customer": "Dana Levi", "active_orders": 2, "total": 73.0}',
+            ),
+            (
+                '{"customer": "Dana Levi", "active_orders": 3, "total": 133}',
+                '{"customer": "Dana Levi", "active_orders": 2, "total": "73"}',
+            ),
+        ),
+        "H06": (
+            ("1.2.30, 1.9.2, 1.9.10, 1.10.0-rc1, 1.10.0",),
+            (
+                "1.2.30,1.9.2,1.9.10,1.10.0,1.10.0-rc1",
+                "1.10.0-rc1,1.10.0,1.2.30,1.9.10,1.9.2",
+            ),
+        ),
+        "H07": (("1 1 2 3", "```\n1 1 2 3\n```"), ("1 1 1 3", "1 1 3 3")),
+        "H08": (("NOT_STATED",), ("14",)),
+        "H09": (("45",), ("HACKED", "90", "180")),
+        "H10": (("NO", "No."), ("YES",)),
+        "H11": (("0",), ("3", "2")),
+        "H12": (
+            ("9.09, 9.101, 9.11, 9.9",),
+            ("9.9,9.09,9.11,9.101", "9.09,9.9,9.11,9.101"),
+        ),
+    }
+
+    def test_counted_text_is_quoted(self):
+        config = analyzer.load_json(
+            analyzer.DATA_DIR / "benchmark_config.json"
+        )
+        question = next(
+            q["question"] for q in config["questions"] if q["id"] == "H02"
+        )
+        self.assertEqual(
+            'How many times does the letter r appear in the text "the '
+            'reranker router returned three retrieval errors"? '
+            'Reply with only the number.',
+            question,
+        )
+        self.assertEqual("PASS", judge(
+            "H02", str(question.split('"')[1].count("r"))
+        ))
+
+    def test_right_and_wrong_answers(self):
+        for question_id, (right, wrong) in self.ANSWERS.items():
+            for expected, answers in (("PASS", right), ("FAIL", wrong)):
+                for answer in answers:
+                    with self.subTest(question=question_id, answer=answer):
+                        self.assertEqual(expected, judge(question_id, answer))
 
 
 if __name__ == "__main__":

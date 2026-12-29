@@ -31,7 +31,7 @@ Analysis report.
   },
   "config_identity": {
     "file": "benchmark_analysis_config.json",
-    "version": "1.3",
+    "version": "1.6",
     "hash": "..."
   },
   "generated_at": "2026-12-25T22:30:00",
@@ -182,7 +182,7 @@ For each model, report:
 -   `not_evaluated_total`
 -   `total` (all requests)
 -   `pass_rate_percent`
--   `questions`: `total`, `passed`, `mixed`
+-   `questions`: `total`, `passed`, `correct`, `mixed`, `base`, `hard`
 -   `by_question`: the four judgments and `not_evaluated` per question ID
 -   `execution_failures`: requests with status `timeout` or `error`, without
     the suspended ones
@@ -197,15 +197,25 @@ Define:
 
 If `evaluated_total` is zero, pass rate is `null`.
 
+`questions.passed` out of `questions.total` (`Q PASSED`) is the main quality
+number. It covers all planned questions, so a question without an answer
+counts against the model, whatever the cause.
+
 `questions` counts distinct questions, so that repetitions do not look like
 independent evidence:
 
 -   `total`: distinct question IDs.
--   `passed`: questions with `PASS` in every repetition.
+-   `passed` (`Q PASSED`): questions with `PASS` in every repetition: correct
+    and in the requested format.
+-   `correct` (`Q CORRECT`): questions with `PASS` or `MINOR_VIOLATION` in
+    every repetition: correct, the format is ignored. `MANUAL_REVIEW` does not
+    count until a person has reviewed it.
 -   `mixed`: questions whose repetitions have different outcomes. Not
     evaluated is an outcome; pending and suspended repetitions are ignored.
+-   `base` and `hard`: `total` and `passed` of the questions whose ID starts
+    with `Q` and with `H`. A group without questions is shown as `N/A`.
 
-The pass rate is always shown together with `evaluated_total` out of the
+The pass rate covers only evaluated answers and is always shown together with `evaluated_total` out of the
 total number of requests.
 
 Do not count an empty response as a quality FAIL merely because there is
@@ -240,6 +250,7 @@ version.
 1.  Judgment is derived from one V4 run only.
 2.  Every judgment record maps to a `request_id`.
 3.  Execution status and quality judgment remain separate.
-4.  `NOT_EVALUATED` is never counted as PASS or FAIL.
+4.  `NOT_EVALUATED` is never counted as PASS or FAIL. Its question is not
+    passed.
 5.  Pass-rate denominator is explicitly defined.
 6.  Every non-PASS result is explainable from recorded evidence.

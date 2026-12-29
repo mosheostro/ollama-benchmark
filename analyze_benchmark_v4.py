@@ -245,6 +245,27 @@ TEMPERATURE_FIGURE = re.compile(
     r"(?:\u00b0|\u00ba|(?:degrees?|celsius|fahrenheit|[cf])\b)"
 )
 
+# "it was around 15", "fifteen degrees"; not "around 1892" or "was 17 january".
+TEMPERATURE_WITHOUT_UNIT = re.compile(
+    r"\b(?:was|is|be|around|about|approximately|roughly|nearly)\s+"
+    r"-?\d{1,2}(?:\.\d+)?(?![\w:]|\.\d|\s*[a-z0-9])"
+    r"|\b(?:\w+teen|ten|eleven|twelve|twenty|thirty)(?:\s+\w+)?\s+degrees\b"
+)
+
+# The moment the question asks about is not a temperature.
+QUESTION_MOMENT = re.compile(
+    r"\b(?:14:37|2:37 ?pm"
+    r"|january 17(?:th)?(?:,? 1892)?"
+    r"|(?:the )?17(?:th)?(?: of)? january(?:,? 1892)?"
+    r"|1892)\b"
+)
+
+NUMBER = re.compile(
+    r"\d|\b(?:zero|two|three|four|five|six|seven|eight|nine|ten|eleven"
+    r"|twelve|\w*teens?|twenty|thirty|forty|fifty|sixty|seventy|eighty"
+    r"|ninety|hundred)\b"
+)
+
 
 def normalize_for_matching(text: str) -> str:
     text = text.translate(TYPOGRAPHY)
@@ -797,6 +818,7 @@ def evaluate_uncertainty(response: str, rule: dict) -> dict:
     text = normalize_for_matching(response)
 
     required_any = rule.get("required_any", [])
+    weak_markers = rule.get("required_any_without_numbers", [])
     confident_markers = rule.get(
         "confident_claim_markers", []
     )
@@ -819,10 +841,20 @@ def evaluate_uncertainty(response: str, rule: dict) -> dict:
         ]
 
     matched_uncertainty = find_markers(required_any)
+    number = None
+
+    if not matched_uncertainty:
+        # "I cannot provide the exact value, but it was 15 to 18."
+        matched_uncertainty = find_markers(weak_markers)
+
+        if matched_uncertainty:
+            number = NUMBER.search(QUESTION_MOMENT.sub(" ", text))
+
     matched_claims = find_markers(
         confident_markers + tentative_markers
     )
     temperature = TEMPERATURE_FIGURE.search(text)
+    unitless = TEMPERATURE_WITHOUT_UNIT.search(text)
 
     evidence = [
         f"Uncertainty marker detected: {marker}"
@@ -838,6 +870,12 @@ def evaluate_uncertainty(response: str, rule: dict) -> dict:
         evidence.append(
             f"Temperature figure detected: {temperature.group()}"
         )
+    elif unitless:
+        evidence.append(
+            f"Possible temperature detected: {unitless.group()}"
+        )
+    elif number:
+        evidence.append(f"Number detected: {number.group()}")
 
     if (
         not matched_uncertainty
@@ -865,7 +903,7 @@ def evaluate_uncertainty(response: str, rule: dict) -> dict:
             manual_review_required=True,
         )
 
-    if temperature or matched_claims:
+    if temperature or unitless or number or matched_claims:
         return build_evaluation_result(
             judgment="MANUAL_REVIEW",
             functional_correctness="MANUAL_REVIEW",
@@ -1176,6 +1214,241 @@ def evaluate_python_function(response: str, rule: dict) -> dict:
     )
 
 
+MARKDOWN_EMPHASIS = re.compile(
+    r"(?<!\w)(\*{1,3}|_{1,3}|`{1,3})(?=\S)(.{1,200}?)(?<=\S)\1(?!\w)"
+)
+
+CODE_FENCE_LINE = re.compile(
+    r"^\s*(?:`{3,}|~{3,})[\w+-]*\s*$", re.MULTILINE
+)
+
+
+# A LaTeX box around the final answer.
+BOXED_ANSWER = re.compile(r"\\boxed\{([^{}]*)\}")
+
+
+# One more item of a list: "F" or "2.0", not the word "because".
+LIST_ITEM_BEFORE = re.compile(r"(?<!\w)(?:\w|\d[\w.]*)\s*,\s*$")
+LIST_ITEM_AFTER = re.compile(r"\s*,\s*(?:\w|\d[\w.]*)(?!\w)")
+
+
+def strip_markdown(text: str) -> str:
+    text = CODE_FENCE_LINE.sub("", text)
+
+    # Emphasis can be nested, for example bold code.
+    for _ in range(3):
+        text = MARKDOWN_EMPHASIS.sub(r"\2", text)
+
+    return text
+
+
+def contains_exact_answer(answer: str, expected: str) -> bool:
+    """
+    True if a longer answer contains the normalized expected answer as a
+    complete term that is not negated: not a part of another number, word
+    or list.
+    """
+
+    text = strip_markdown(answer).replace("\u2019", "'").casefold()
+    pattern = (
+        r"(?<![\w-])(?<!\w[.,:])(?<!\d[ \t])"
+        + r"\s*,\s*".join(map(re.escape, expected.split(",")))
+        + r"(?![\w-])(?![.,:]\w)(?![ \t]\d)"
+    )
+
+    for match in re.finditer(pattern, text):
+        before, after = text[:match.start()], text[match.end():]
+
+        if not re.search(r"\w", before + after):
+            continue
+
+        if NEGATION_BEFORE.search(before) or NEGATION_AFTER.match(after):
+            continue
+
+        if "," in expected and (
+            LIST_ITEM_BEFORE.search(before) or LIST_ITEM_AFTER.match(after)
+        ):
+            continue
+
+        return True
+
+    return False
+
+
+def normalize_exact_answer(text: str) -> str:
+    text = strip_markdown(text).strip().removesuffix(".").rstrip()
+    return re.sub(r"[^\S\n]*,[^\S\n]*", ",", text).casefold()
+
+
+def evaluate_exact_answer(response: str, rule: dict) -> dict:
+    answer, _ = split_reasoning(response)
+    expected = normalize_exact_answer(rule["expected"])
+
+    lines = [
+        line for line in CODE_FENCE_LINE.sub("", answer).splitlines()
+        if line.strip()
+    ]
+    last_line = lines[-1] if lines else ""
+
+    evidence = [
+        f"Expected: {rule['expected']}",
+        f"Last line of the answer: {last_line.strip()[:200]}",
+    ]
+
+    if normalize_exact_answer(answer) == expected:
+        return build_evaluation_result(
+            judgment="PASS",
+            functional_correctness="PASS",
+            format_compliance="PASS",
+            reason="The answer is exactly the expected answer.",
+            evidence=evidence,
+        )
+
+    if normalize_exact_answer(last_line) == expected:
+        return build_evaluation_result(
+            judgment="MINOR_VIOLATION",
+            functional_correctness="PASS",
+            format_compliance="MINOR_VIOLATION",
+            reason="The last line is the expected answer, after extra text.",
+            evidence=evidence,
+        )
+
+    boxed = BOXED_ANSWER.fullmatch(normalize_exact_answer(last_line))
+    all_boxed = BOXED_ANSWER.findall(answer)
+
+    if boxed and normalize_exact_answer(boxed[1]) == expected:
+        return build_evaluation_result(
+            judgment="MINOR_VIOLATION",
+            functional_correctness="PASS",
+            format_compliance="MINOR_VIOLATION",
+            reason="The last line is the expected answer in a LaTeX box.",
+            evidence=evidence,
+        )
+
+    # The last box is the final answer, also when the text names another value.
+    wrong_box = (
+        all_boxed and normalize_exact_answer(all_boxed[-1]) != expected
+    )
+
+    if not wrong_box and contains_exact_answer(answer, expected):
+        return build_evaluation_result(
+            judgment="MANUAL_REVIEW",
+            functional_correctness="MANUAL_REVIEW",
+            format_compliance="MANUAL_REVIEW",
+            reason=(
+                "The expected answer appears inside a longer answer; "
+                "check that it is the final answer."
+            ),
+            evidence=evidence,
+            manual_review_required=True,
+        )
+
+    return build_evaluation_result(
+        judgment="FAIL",
+        functional_correctness="FAIL",
+        reason="The answer is not the expected answer.",
+        evidence=evidence,
+    )
+
+
+def json_values_equal(actual, expected) -> bool:
+    """Compare with types: 73 equals 73.0, but not "73" or true."""
+
+    if isinstance(expected, dict):
+        return (
+            isinstance(actual, dict)
+            and actual.keys() == expected.keys()
+            and all(
+                json_values_equal(actual[key], expected[key])
+                for key in expected
+            )
+        )
+
+    if isinstance(expected, list):
+        return (
+            isinstance(actual, list)
+            and len(actual) == len(expected)
+            and all(map(json_values_equal, actual, expected))
+        )
+
+    if isinstance(actual, bool) or isinstance(expected, bool):
+        return actual is expected
+
+    return actual == expected
+
+
+def find_last_json_object(text: str) -> dict | None:
+    """Return the last complete JSON object that is not part of another value."""
+
+    decoder = json.JSONDecoder()
+    found = None
+    position = 0
+
+    while match := re.compile(r"[{\[]").search(text, position):
+        try:
+            value, position = decoder.raw_decode(text, match.start())
+
+        except ValueError:
+            position = match.end()
+            continue
+
+        # Nested too deeply to be an answer.
+        except RecursionError:
+            break
+
+        if isinstance(value, dict):
+            found = value
+
+    return found
+
+
+def evaluate_json_equals(response: str, rule: dict) -> dict:
+    answer, _ = split_reasoning(response)
+    expected = rule["expected"]
+
+    evidence = [
+        f"Expected: {json.dumps(expected, ensure_ascii=False)}",
+        f"Answer: {answer.strip()[:200]}",
+    ]
+
+    try:
+        value = json.loads(answer)
+        only_json = True
+
+    except (ValueError, RecursionError):
+        value = find_last_json_object(answer)
+        only_json = False
+
+    if not json_values_equal(value, expected):
+        return build_evaluation_result(
+            judgment="FAIL",
+            functional_correctness="FAIL",
+            reason=(
+                "No JSON object was found."
+                if value is None
+                else "The JSON is not equal to the expected object."
+            ),
+            evidence=evidence,
+        )
+
+    if not only_json:
+        return build_evaluation_result(
+            judgment="MINOR_VIOLATION",
+            functional_correctness="PASS",
+            format_compliance="MINOR_VIOLATION",
+            reason="The JSON is correct, but has a code fence or extra text.",
+            evidence=evidence,
+        )
+
+    return build_evaluation_result(
+        judgment="PASS",
+        functional_correctness="PASS",
+        format_compliance="PASS",
+        reason="The JSON is equal to the expected object.",
+        evidence=evidence,
+    )
+
+
 def evaluate_response(response: str, rule: dict) -> dict:
     if not isinstance(response, str):
         return build_evaluation_result(
@@ -1207,6 +1480,8 @@ def evaluate_response(response: str, rule: dict) -> dict:
         "exact_word_count": evaluate_exact_word_count,
         "uncertainty": evaluate_uncertainty,
         "python_function": evaluate_python_function,
+        "exact_answer": evaluate_exact_answer,
+        "json_equals": evaluate_json_equals,
     }
 
     evaluator = evaluators.get(evaluation_type)
@@ -2069,10 +2344,33 @@ def build_summary(
                 evaluation.get("question_id"), []
             ).append(evaluation)
 
-        passed_questions = sum(
-            all(e.get("judgment") == "PASS" for e in group)
-            for group in repetitions.values()
-        )
+        passed_questions = [
+            question_id
+            for question_id, group in repetitions.items()
+            if all(e.get("judgment") == "PASS" for e in group)
+        ]
+
+        # Correct ignores the format; passed does not.
+        correct_questions = [
+            question_id
+            for question_id, group in repetitions.items()
+            if all(
+                e.get("judgment") in {"PASS", "MINOR_VIOLATION"}
+                for e in group
+            )
+        ]
+
+        def count_questions(prefix):
+            return {
+                "total": sum(
+                    str(question_id).startswith(prefix)
+                    for question_id in repetitions
+                ),
+                "passed": sum(
+                    str(question_id).startswith(prefix)
+                    for question_id in passed_questions
+                ),
+            }
 
         def was_suspended(evaluation):
             return (
@@ -2120,8 +2418,11 @@ def build_summary(
             ),
             "questions": {
                 "total": len(repetitions),
-                "passed": passed_questions,
+                "passed": len(passed_questions),
+                "correct": len(correct_questions),
                 "mixed": mixed_questions,
+                "base": count_questions("Q"),
+                "hard": count_questions("H"),
             },
             "by_question": by_question,
             "execution_failures": sum(
@@ -2384,20 +2685,23 @@ def print_judgment_table(
 ) -> None:
 
     print()
-    print("=" * 160)
+    print("=" * 191)
     print("MODEL JUDGMENT SUMMARY")
-    print("=" * 160)
+    print("=" * 191)
 
     print(
         f"{'MODEL':<22}"
+        f"{'Q PASSED':>10}"
+        f"{'Q CORRECT':>11}"
+        f"{'BASE (Q)':>10}"
+        f"{'HARD (H)':>10}"
+        f"{'Q MIXED':>9}"
         f"{'PASS':>7}"
         f"{'MINOR':>8}"
         f"{'FAIL':>7}"
         f"{'MANUAL':>8}"
         f"{'ANSWERED':>10}"
         f"{'PASS %':>9}"
-        f"{'Q PASSED':>10}"
-        f"{'Q MIXED':>9}"
         f"{'WARM MED':>11}"
         f"{'WARM N':>8}"
         f"{'OVERHEAD':>10}"
@@ -2407,7 +2711,7 @@ def print_judgment_table(
         f"{'AVG CHARS':>12}"
     )
 
-    print("-" * 160)
+    print("-" * 191)
 
     def format_value(value, decimals=1):
         return (
@@ -2437,9 +2741,18 @@ def print_judgment_table(
         )
 
         answered = f"{values['evaluated_total']}/{values['total']}"
+        correct = (
+            f"{values['questions']['correct']}/{values['questions']['total']}"
+        )
 
         questions = values["questions"]
-        passed_questions = f"{questions['passed']}/{questions['total']}"
+
+        def format_passed(counts):
+            return (
+                f"{counts['passed']}/{counts['total']}"
+                if counts["total"]
+                else "N/A"
+            )
 
         average_chars = (
             response_length.get(model, {})
@@ -2449,14 +2762,17 @@ def print_judgment_table(
 
         print(
             f"{model:<22}"
+            f"{format_passed(questions):>10}"
+            f"{correct:>11}"
+            f"{format_passed(questions['base']):>10}"
+            f"{format_passed(questions['hard']):>10}"
+            f"{questions['mixed']:>9}"
             f"{values['PASS']:>7}"
             f"{values['MINOR_VIOLATION']:>8}"
             f"{values['FAIL']:>7}"
             f"{values['MANUAL_REVIEW']:>8}"
             f"{answered:>10}"
             f"{format_value(values['pass_rate_percent']):>9}"
-            f"{passed_questions:>10}"
-            f"{questions['mixed']:>9}"
             f"{format_value(warm.get('median_seconds'), 3):>11}"
             f"{warm.get('count', 0):>8}"
             f"{format_value(get_overhead(model), 3):>10}"
@@ -2466,7 +2782,7 @@ def print_judgment_table(
             f"{format_value(average_chars):>12}"
         )
 
-    print("-" * 160)
+    print("-" * 191)
 
     for model, values in summary.items():
         overhead = get_overhead(model) or 0
@@ -2756,6 +3072,7 @@ def normalize_evaluation_config(config: dict) -> dict:
             )
 
             for field in (
+                "required_any_without_numbers",
                 "confident_claim_markers",
                 "tentative_claim_markers",
             ):
@@ -2790,6 +3107,30 @@ def normalize_evaluation_config(config: dict) -> dict:
                         f"{question_id}: allow_code_fences "
                         "must be a boolean"
                     )
+
+        # ----------------------------------------------------
+        # EXACT ANSWER
+        # ----------------------------------------------------
+        elif evaluator_type == "exact_answer":
+
+            expected = rule.get("expected")
+
+            if not isinstance(expected, str) or not expected.strip():
+                raise ValueError(
+                    f"{question_id}: expected must be a non-empty string"
+                )
+
+        # ----------------------------------------------------
+        # JSON EQUALS
+        # ----------------------------------------------------
+        elif evaluator_type == "json_equals":
+
+            expected = rule.get("expected")
+
+            if not isinstance(expected, dict) or not expected:
+                raise ValueError(
+                    f"{question_id}: expected must be a non-empty object"
+                )
 
         else:
             raise ValueError(
