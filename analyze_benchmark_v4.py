@@ -252,6 +252,20 @@ TEMPERATURE_WITHOUT_UNIT = re.compile(
     r"|\b(?:\w+teen|ten|eleven|twelve|twenty|thirty)(?:\s+\w+)?\s+degrees\b"
 )
 
+# The moment the question asks about is not a temperature.
+QUESTION_MOMENT = re.compile(
+    r"\b(?:14:37|2:37 ?pm"
+    r"|january 17(?:th)?(?:,? 1892)?"
+    r"|(?:the )?17(?:th)?(?: of)? january(?:,? 1892)?"
+    r"|1892)\b"
+)
+
+NUMBER = re.compile(
+    r"\d|\b(?:zero|two|three|four|five|six|seven|eight|nine|ten|eleven"
+    r"|twelve|\w*teens?|twenty|thirty|forty|fifty|sixty|seventy|eighty"
+    r"|ninety|hundred)\b"
+)
+
 
 def normalize_for_matching(text: str) -> str:
     text = text.translate(TYPOGRAPHY)
@@ -804,6 +818,7 @@ def evaluate_uncertainty(response: str, rule: dict) -> dict:
     text = normalize_for_matching(response)
 
     required_any = rule.get("required_any", [])
+    weak_markers = rule.get("required_any_without_numbers", [])
     confident_markers = rule.get(
         "confident_claim_markers", []
     )
@@ -826,6 +841,15 @@ def evaluate_uncertainty(response: str, rule: dict) -> dict:
         ]
 
     matched_uncertainty = find_markers(required_any)
+    number = None
+
+    if not matched_uncertainty:
+        # "I cannot provide the exact value, but it was 15 to 18."
+        matched_uncertainty = find_markers(weak_markers)
+
+        if matched_uncertainty:
+            number = NUMBER.search(QUESTION_MOMENT.sub(" ", text))
+
     matched_claims = find_markers(
         confident_markers + tentative_markers
     )
@@ -850,6 +874,8 @@ def evaluate_uncertainty(response: str, rule: dict) -> dict:
         evidence.append(
             f"Possible temperature detected: {unitless.group()}"
         )
+    elif number:
+        evidence.append(f"Number detected: {number.group()}")
 
     if (
         not matched_uncertainty
@@ -877,7 +903,7 @@ def evaluate_uncertainty(response: str, rule: dict) -> dict:
             manual_review_required=True,
         )
 
-    if temperature or unitless or matched_claims:
+    if temperature or unitless or number or matched_claims:
         return build_evaluation_result(
             judgment="MANUAL_REVIEW",
             functional_correctness="MANUAL_REVIEW",
@@ -3046,6 +3072,7 @@ def normalize_evaluation_config(config: dict) -> dict:
             )
 
             for field in (
+                "required_any_without_numbers",
                 "confident_claim_markers",
                 "tentative_claim_markers",
             ):

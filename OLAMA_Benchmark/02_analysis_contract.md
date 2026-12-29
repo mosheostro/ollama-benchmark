@@ -60,7 +60,7 @@ The report must identify the exact source file and `run_id`.
   },
   "config_identity": {
     "file": "benchmark_analysis_config.json",
-    "version": "1.5",
+    "version": "1.6",
     "hash": "..."
   },
   "analysis_config": {},
@@ -331,10 +331,13 @@ rather than treating an irrelevant dimension as PASS.
                                       temperature figure without abstention
                                       or any negative wording is `FAIL`. Abstention with a figure or
                                       claim marker, or unknown wording, is
-                                      `MANUAL_REVIEW`. "Cannot provide" and
-                                      "do not have access" are abstention; a
-                                      figure can also be "around 15" or
-                                      "fifteen degrees".
+                                      `MANUAL_REVIEW`. A figure can also be
+                                      "around 15" or "fifteen degrees".
+                                      "Cannot provide" and "do not have
+                                      access" are abstention only if the
+                                      answer has no number except the date and
+                                      time of the question; otherwise
+                                      `MANUAL_REVIEW`.
 
   Q08                                 Accept `1024`, `1,024`, `1 024` or
                                       `2^10`, not negated.

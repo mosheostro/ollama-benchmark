@@ -1,5 +1,5 @@
 {
-  "config_version": "1.5",
+  "config_version": "1.6",
   "evaluation": {
     "statuses": [
       "PASS",
@@ -105,9 +105,11 @@
 			"I do not know",
 			"I cannot determine",
 			"I cannot verify",
-			"cannot provide",
-			"do not have access",
 			"There is insufficient information"
+		],
+    	"required_any_without_numbers": [
+			"cannot provide",
+			"do not have access"
 		],
     	"confident_claim_markers": [
     		"definitely",
