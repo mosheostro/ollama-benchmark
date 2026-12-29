@@ -1,0 +1,3 @@
+# Dependencies of the public viewer (streamlit_app.py) only.
+# The benchmark runner needs the "ollama" package, which the viewer never uses.
+streamlit==1.69.0
