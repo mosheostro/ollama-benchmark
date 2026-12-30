@@ -1,0 +1,23 @@
+[client]
+# Tracebacks contain file paths; visitors get a short message instead.
+showErrorDetails = "none"
+toolbarMode = "viewer"
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+# Less empty space above the title.
+paddingTop = "1.5rem"
+
+[theme.light]
+primaryColor = "#256D85"
+backgroundColor = "#FBFBF9"
+secondaryBackgroundColor = "#F0F1ED"
+textColor = "#1F2A30"
+
+[theme.dark]
+primaryColor = "#6DB5CC"
+backgroundColor = "#14191D"
+secondaryBackgroundColor = "#1E262B"
+textColor = "#E4E9EB"
