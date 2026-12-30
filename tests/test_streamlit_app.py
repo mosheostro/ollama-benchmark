@@ -42,6 +42,14 @@ def run_page(function, state=None):
     return page.run()
 
 
+def feature_the_pilot(test):
+    """These tests know the pilot's answers, whatever run is featured."""
+
+    patch = mock.patch.object(app, "FEATURED_RUN", app.PILOT_RUN)
+    patch.start()
+    test.addCleanup(patch.stop)
+
+
 def collect_strings(value):
     if isinstance(value, dict):
         for item in value.values():
@@ -141,6 +149,7 @@ class PageTest(unittest.TestCase):
         )
 
     def test_questions_page_shows_all_answers(self):
+        feature_the_pilot(self)
         page = run_page("questions_page", {"question": "H09"})
         self.check(page)
         answers = [block.value for block in page.code]
@@ -228,6 +237,7 @@ def three_repetitions(*args, original=HAS_STREAMLIT and app.score_run):
 class ExplorerTest(unittest.TestCase):
 
     def setUp(self):
+        feature_the_pilot(self)
         self.records = app.get_run(app.FEATURED_RUN)["records"]
 
     def open(self, **filters):
@@ -529,6 +539,9 @@ class AuthorAndAboutTest(unittest.TestCase):
 
 @unittest.skipUnless(HAS_STREAMLIT, "Streamlit is not installed")
 class ScorerTest(unittest.TestCase):
+
+    def setUp(self):
+        feature_the_pilot(self)
 
     def verdict(self, page):
         self.assertEqual([], list(page.exception))
