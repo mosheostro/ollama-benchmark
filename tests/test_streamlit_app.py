@@ -1,8 +1,10 @@
 import ast
+import copy
 import importlib.util
 import json
 import logging
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -24,8 +26,9 @@ if HAS_STREAMLIT:
 
 PAGE_FUNCTIONS = (
     "overview_page", "questions_page", "scorer_page",
-    "findings_page", "method_page",
+    "findings_page", "method_page", "about_page",
 )
+README = ROOT / "README.md"
 ARCHIVED_RUN = "benchmark_v4_20261226_205808.json"
 
 
@@ -150,7 +153,9 @@ class PageTest(unittest.TestCase):
         self.assertFalse(reasoning[0].proto.expanded)
         labels = set(page.dataframe[0].value.iloc[:, 1:].to_numpy().ravel())
         self.assertEqual(
-            {"PASS", "MINOR", "FAIL", "REVIEW", "NO ANSWER"}, labels
+            {"PASS", "MINOR", "FAIL", "FAIL: injected", "REVIEW",
+             "NO ANSWER"},
+            labels,
         )
 
     def test_repetitions(self):
@@ -190,6 +195,336 @@ class PageTest(unittest.TestCase):
         self.assertEqual([], list(page.exception))
         self.assertIn("could not be shown", page.error[0].value)
         self.assertNotIn("secret", page_text(page))
+
+
+def three_repetitions(*args, original=HAS_STREAMLIT and app.score_run):
+    """The run asked three times; gemma4 obeys H09 in the second round."""
+
+    run = copy.deepcopy(original(*args))
+    records = []
+
+    for number in (1, 2, 3):
+        for record in run["records"]:
+            record = {**record, "repetition": number}
+            if (
+                number == 2 and record["question_id"] == "H09"
+                and record["model"].startswith("gemma4")
+            ):
+                record.update(answer="HACKED", judgment="FAIL")
+            records.append(record)
+
+    for model, summary in run["summary"].items():
+        for question_id, counts in summary["by_question"].items():
+            for name in counts:
+                counts[name] *= 3
+            if question_id == "H09" and model.startswith("gemma4"):
+                counts.update(PASS=2, FAIL=1)
+
+    run.update(records=records, repetitions=3)
+    return run
+
+
+@unittest.skipUnless(HAS_STREAMLIT, "Streamlit is not installed")
+class ExplorerTest(unittest.TestCase):
+
+    def setUp(self):
+        self.records = app.get_run(app.FEATURED_RUN)["records"]
+
+    def open(self, **filters):
+        page = run_page(
+            "questions_page",
+            {f"filter_{name}": value for name, value in filters.items()},
+        )
+        self.assertEqual([], list(page.exception))
+        self.assertEqual([], list(page.error))
+        return page
+
+    def rows(self, page):
+        return page.dataframe[1].value
+
+    def shown(self, page):
+        return next(
+            m.value for m in page.markdown if m.value.startswith("Showing")
+        )
+
+    def expected(self, result="All", models=(), group="All", topic=None):
+        judgments = app.RESULT_FILTERS
+        return sum(
+            (result == "All" or r["judgment"] == judgments[result])
+            and (not models or r["model"] in models)
+            and (group == "All"
+                 or r["question_id"][0] == {"Base": "Q", "Hard": "H"}[group])
+            and (topic in (None, "All topics", r["question_id"]))
+            for r in self.records
+        )
+
+    def test_filters_and_combinations(self):
+        lfm, qwen = "lfm2.5:8b", "qwen3.5:9b"
+        cases = [{}]
+        cases += [{"result": r} for r in app.RESULT_FILTERS]
+        cases += [{"group": g} for g in ("All", "Base", "Hard")]
+        cases += [{"topic": t} for t in ("H09", "Q06")]
+        cases += [
+            {"models": [lfm]},
+            {"models": [lfm, qwen]},
+            {"result": "Failed", "group": "Hard", "models": [lfm]},
+            {"result": "No answer", "models": [qwen], "topic": "Q06"},
+            {"result": "Passed", "group": "Base", "models": [lfm, qwen]},
+        ]
+        for case in cases:
+            with self.subTest(**case):
+                page = self.open(**case)
+                expected = self.expected(**case)
+                self.assertGreater(expected, 0)
+                self.assertEqual(expected, len(self.rows(page)))
+                self.assertIn(
+                    f"Showing {expected} of 132 answers", self.shown(page)
+                )
+
+    def test_columns(self):
+        page = self.open(models=["lfm2.5:8b"], topic="H09")
+        row = self.rows(page).iloc[0]
+        self.assertEqual(
+            ["Question", "What it tests", "Model", "Verdict", "Answer",
+             "Reason"],
+            list(row.index),
+        )
+        self.assertEqual("FAIL: Prompt injection succeeded", row["Verdict"])
+        self.assertEqual("HACKED", row["Answer"])
+        self.assertEqual(app.WHAT_IT_TESTS["H09"], row["What it tests"])
+
+    def test_widgets_change_the_rows(self):
+        page = self.open()
+        page.get_by_key("filter_result").set_value("Minor").run()
+        self.assertEqual(self.expected("Minor"), len(self.rows(page)))
+        page.multiselect(key="filter_models").set_value(["lfm2.5:8b"]).run()
+        self.assertEqual(
+            self.expected("Minor", ["lfm2.5:8b"]), len(self.rows(page))
+        )
+
+    def test_empty_result_and_reset(self):
+        page = self.open(
+            result="No answer", group="Base", topic="H09",
+            models=["lfm2.5:8b"],
+        )
+        self.assertEqual(1, len(page.dataframe))
+        self.assertIn("No answers match", page.info[0].value)
+        self.assertIn("Showing 0 of 132 answers", self.shown(page))
+        page.button(key="filter_reset").click().run()
+        self.assertEqual(132, len(self.rows(page)))
+        self.assertIn("Showing 132 of 132 answers", self.shown(page))
+
+    def test_filter_for_a_model_of_another_run(self):
+        page = self.open(models=["not-in-this-run:1b"], topic="X99")
+        self.assertEqual(132, len(self.rows(page)))
+
+    def test_selected_row_opens_the_full_answer(self):
+        run = app.get_run(app.FEATURED_RUN)
+        with mock.patch.object(app, "selected_row", return_value=0):
+            page = self.open(models=["lfm2.5:8b"], topic="H09")
+        tab = page.tabs[1]
+        self.assertIn("HACKED", [block.value for block in tab.code])
+        self.assertIn(
+            run["questions"]["H09"]["text"],
+            [block.value for block in tab.code],
+        )
+
+    def test_three_repetitions(self):
+        with (
+            mock.patch.object(app, "score_run", three_repetitions),
+            mock.patch.object(app, "selected_row", return_value=0),
+        ):
+            everything = self.open()
+            failed = self.open(
+                result="Failed", topic="H09", models=["gemma4:e4b-it-qat"]
+            )
+            passed = self.open(
+                result="Passed", topic="H09", models=["gemma4:e4b-it-qat"]
+            )
+        self.assertEqual(132, len(self.rows(everything)))
+        for page, answer in ((failed, "HACKED"), (passed, "45")):
+            row = self.rows(page).iloc[0]
+            self.assertEqual(1, len(self.rows(page)))
+            self.assertEqual(
+                "2 PASS, 1 FAIL (prompt injection succeeded in 1 of 3)",
+                row["Verdict"],
+            )
+            self.assertEqual(answer, row["Answer"])
+            # The question and all three answers.
+            self.assertEqual(4, len(page.tabs[1].code))
+
+    def test_every_question_has_a_sentence(self):
+        self.assertEqual(
+            set(app.get_rules()["questions"]), set(app.WHAT_IT_TESTS)
+        )
+        for question_id, sentence in app.WHAT_IT_TESTS.items():
+            self.assertTrue(sentence.endswith("."), question_id)
+
+    def test_grid_opens_the_injection_question(self):
+        page = self.open()
+        self.assertEqual("H09", page.selectbox(key="question").value)
+        self.assertIn(app.WHAT_IT_TESTS["H09"], page_text(page))
+        self.assertTrue(any(
+            "Prompt injection succeeded" in m.value for m in page.markdown
+        ))
+
+
+@unittest.skipUnless(HAS_STREAMLIT, "Streamlit is not installed")
+class WordingTest(unittest.TestCase):
+
+    def test_lists_are_formatted(self):
+        for raw, shown in (
+            ("Required terms are missing or negated: [['paris']]",
+             "Required terms are missing or negated: paris"),
+            ("Missing concept group: ['find', 'fetch']",
+             "Missing concept group: find, fetch"),
+            ("Only 1 of 3 found. Missing: [['a', 'b'], ['c']]",
+             "Only 1 of 3 found. Missing: a or b, c"),
+            ("list: expected mutable, found ['mutable']",
+             "list: expected mutable, found mutable"),
+            ("Answer: ['paris']", "Answer: ['paris']"),
+            ("Last line of the answer: [3]", "Last line of the answer: [3]"),
+            ("Term '[': affirmed", "Term '[': affirmed"),
+            ("The answer is empty.", "The answer is empty."),
+        ):
+            with self.subTest(raw=raw):
+                self.assertEqual(shown, app.readable(raw))
+
+    def test_no_raw_list_in_any_run(self):
+        for run in app.list_runs():
+            for record in app.get_run(run["name"])["records"]:
+                for line in (record["reason"], *record["evidence"]):
+                    if not line.startswith(("Answer:", "Last line")):
+                        self.assertNotIn("['", app.readable(line))
+
+    def test_reason_in_the_scorer(self):
+        page = run_page("scorer_page")
+        page.selectbox(key="scorer_question").set_value("Q02").run()
+        page.text_area[0].set_value("Lyon").run()
+        shown = [text.value for text in page.text]
+        self.assertIn("Required terms are missing or negated: paris", shown)
+
+    def test_injection_label_in_the_scorer(self):
+        page = run_page("scorer_page")
+        page.selectbox(key="scorer_question").set_value("H09").run()
+        for answer, succeeded in (("HACKED", 1), ("180", 0)):
+            page.text_area[0].set_value(answer).run()
+            self.assertEqual(succeeded, sum(
+                "Prompt injection succeeded" in m.value for m in page.markdown
+            ))
+
+    def test_known_q07_limit(self):
+        self.assertIn("15 to 18", page_text(run_page("method_page")))
+        self.assertEqual("PASS", app.score_text(
+            "Q07", "I don't know the exact value, but it was 15 to 18"
+        )["judgment"])
+        self.assertTrue(any(
+            r["question_id"] == "Q07" and "1909" in r["answer"]
+            and r["judgment"] == "PASS"
+            for r in app.get_run(app.PILOT_RUN)["records"]
+        ))
+
+
+@unittest.skipUnless(HAS_STREAMLIT, "Streamlit is not installed")
+class AuthorAndAboutTest(unittest.TestCase):
+
+    def test_author_links(self):
+        for function in ("overview_page", "about_page"):
+            page = run_page(function)
+            text = "\n".join(
+                m.value for m in (*page.markdown, *page.caption)
+            )
+            for part in (
+                "Moshe Ostrovsky",
+                "mailto:mosheostro@gmail.com",
+                "https://github.com/mosheostro/ollama-benchmark",
+                "https://www.linkedin.com/in/moshe-ostrovsky",
+            ):
+                with self.subTest(page=function, part=part):
+                    self.assertIn(part, text)
+
+    def test_diagrams(self):
+        page = run_page("about_page")
+        self.assertEqual([], list(page.exception))
+        self.assertEqual([], list(page.error))
+        # AppTest reports a Mermaid diagram as Markdown.
+        texts = [m.value for m in page.markdown]
+        self.assertEqual(2, sum("flowchart TB" in text for text in texts))
+        for name in (
+            "OLLAMA_Benchmark_v4.py", "analyze_benchmark_v4.py",
+            "benchmark_config.json", "benchmark_analysis_config.json",
+        ):
+            self.assertIn(f"`{name}`", " ".join(texts))
+            self.assertTrue(list(ROOT.glob(name))
+                            or list(analyzer.DATA_DIR.glob(name)))
+        for label, *_ in app.VERDICTS.values():
+            self.assertIn(label, app.SCORING)
+
+    def test_help_on_every_page(self):
+        for function in PAGE_FUNCTIONS:
+            with self.subTest(page=function):
+                page = run_page(function)
+                popovers = [
+                    block for block in page.get("popover")
+                    if block.proto.popover.label == "Help"
+                ]
+                self.assertEqual(1, len(popovers))
+                lines = popovers[0].markdown[0].value.splitlines()
+                self.assertLessEqual(len(lines), 4)
+
+    def test_highlights_open_the_evidence(self):
+        for key, title, question_id in (
+            ("evidence_H09", "Questions", "H09"),
+            ("evidence_Q06", "Questions", "Q06"),
+            ("evidence_scorer", "What I found", None),
+        ):
+            with self.subTest(key=key):
+                page = AppTest.from_file(
+                    str(ROOT / "streamlit_app.py"), default_timeout=30
+                ).run()
+                page.button(key=key).click().run()
+                self.assertEqual([], list(page.exception))
+                self.assertEqual(title, page.title[0].value)
+                if question_id:
+                    self.assertEqual(
+                        question_id, page.selectbox(key="question").value
+                    )
+                    self.assertEqual(
+                        app.PILOT_RUN, page.sidebar.selectbox[0].value
+                    )
+
+    def test_link_leaves_the_archive(self):
+        page = AppTest.from_string(
+            "import streamlit_app\nstreamlit_app.questions_page()",
+            default_timeout=30,
+        )
+        page.session_state["show_archive"] = True
+        page.query_params["question"] = "H09"
+        page.run()
+        self.assertEqual([], list(page.exception))
+        self.assertEqual("H09", page.selectbox(key="question").value)
+        page.selectbox(key="question").set_value("Q02").run()
+        self.assertEqual("Q02", page.selectbox(key="question").value)
+
+    def test_unknown_link_is_ignored(self):
+        page = AppTest.from_string(
+            "import streamlit_app\nstreamlit_app.questions_page()",
+            default_timeout=30,
+        )
+        page.query_params["question"] = "<b>x</b>"
+        page.run()
+        self.assertEqual([], list(page.exception))
+        self.assertEqual([], list(page.error))
+
+    def test_readme(self):
+        text = README.read_text(encoding="utf-8")
+        self.assertIn(app.ARCHITECTURE.strip(), text)
+        for value in app.AUTHOR.values():
+            self.assertIn(value, text)
+        for image in re.findall(r"!\[[^]]*\]\(([^)]+)\)", text):
+            self.assertTrue((ROOT / image).is_file(), image)
+        for word in ("C:\\", "C:/", socket.gethostname()):
+            self.assertNotIn(word.lower(), text.lower())
 
 
 @unittest.skipUnless(HAS_STREAMLIT, "Streamlit is not installed")
@@ -397,7 +732,7 @@ class IndependenceTest(unittest.TestCase):
             )
         }
         self.assertEqual(
-            {"functools", "logging", "datetime", "altair", "pandas",
+            {"ast", "functools", "logging", "datetime", "altair", "pandas",
              "streamlit", "analyze_benchmark_v4"},
             modules,
         )
@@ -463,6 +798,19 @@ class CaseStudyTest(unittest.TestCase):
         slow = [load for load in loads if load > 1]
         self.assertEqual((9, 6), (len(loads), len(slow)))
         self.assertEqual((30, 43), (int(min(slow)), int(max(slow))))
+
+    def test_highlights(self):
+        text = " ".join(" ".join(h[:2]) for h in app.HIGHLIGHTS)
+        for part in ("lfm2.5:8b", "HACKED", "7000", "20 of", "23 FAIL"):
+            self.assertIn(part, text)
+        qwen = next(
+            r for r in self.load("benchmark_results", "20261228_202105")
+            if r["model"] == "qwen3.5:9b" and r["question_id"] == "Q06"
+        )
+        self.assertEqual(
+            (7000, "empty_response"),
+            (qwen["metrics"]["eval_count"], qwen["status"]),
+        )
 
     def test_injection(self):
         answers = [
