@@ -40,7 +40,7 @@ flowchart TB
 | Viewer | `streamlit_app.py` |
 | Tests and golden verdicts | `tests/` |
 
-The older V1 to V3 scripts are kept for history.
+The older V1 to V3 scripts are kept for history. They need a full path to Ollama, without variables.
 
 ## How to run it
 
@@ -53,7 +53,7 @@ python -m pip install -r requirements.txt
 python -m streamlit run streamlit_app.py
 ```
 
-**Runner.** It needs [Ollama](https://ollama.com) with the models already downloaded. First set `ollama.directory` and the list of models in `benchmark_config.json`.
+**Runner.** It needs [Ollama](https://ollama.com) with the models already downloaded. First set the list of models in `benchmark_config.json`. `ollama.directory` is the default install folder on Windows, `%LOCALAPPDATA%/Programs/Ollama`; change it if Ollama is somewhere else. New results do not contain the name of the computer.
 
 ```
 python -m pip install ollama

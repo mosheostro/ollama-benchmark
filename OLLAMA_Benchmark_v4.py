@@ -33,7 +33,6 @@ import json
 import os
 import platform
 import re
-import socket
 import subprocess
 import sys
 import time
@@ -343,7 +342,8 @@ def get_ollama_executable(config):
             "Ollama directory and executable must be configured."
         )
 
-    ollama_path = Path(directory) / executable
+    # The directory may contain a variable such as %LOCALAPPDATA%.
+    ollama_path = Path(os.path.expandvars(directory)) / executable
 
     if not ollama_path.is_file():
         raise FileNotFoundError(
@@ -459,7 +459,7 @@ def collect_environment(ollama_path, config):
         "python_version": platform.python_version(),
         "ollama_cli_version": ollama_version,
         "ollama_sdk_version": get_package_version("ollama"),
-        "hostname": socket.gethostname(),
+        "hostname": None,
         "ollama_host": sanitize_ollama_host(ollama_host),
     }
 

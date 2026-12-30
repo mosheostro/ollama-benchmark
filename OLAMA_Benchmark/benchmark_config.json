@@ -1,6 +1,6 @@
 {
   "ollama": {
-    "directory": "C:/Users/username/AppData/Local/Programs/Ollama",
+    "directory": "%LOCALAPPDATA%/Programs/Ollama",
     "executable": "ollama.exe"
   },
   "benchmark": {

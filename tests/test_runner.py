@@ -357,6 +357,42 @@ class HostTest(unittest.TestCase):
             )
 
 
+class PrivacyTest(unittest.TestCase):
+
+    def test_computer_name_is_not_saved(self):
+        with (
+            mock.patch("socket.gethostname", return_value="my-computer"),
+            mock.patch("platform.node", return_value="my-computer"),
+            mock.patch.object(
+                runner, "get_command_output", return_value="0.1"
+            ),
+        ):
+            environment = runner.collect_environment(
+                Path("ollama"), {"ollama": {"host": "http://127.0.0.1:11434"}}
+            )
+        # The field stays, as the result contract lists it.
+        self.assertIsNone(environment["hostname"])
+        self.assertNotIn("my-computer", json.dumps(environment))
+
+    def test_directory_can_use_an_environment_variable(self):
+        with tempfile.TemporaryDirectory() as folder:
+            executable = Path(folder) / "Ollama" / "ollama.exe"
+            executable.parent.mkdir()
+            executable.touch()
+            for directory in ("${OLLAMA_TEST}/Ollama", f"{folder}/Ollama"):
+                config = {"ollama": {
+                    "directory": directory, "executable": "ollama.exe",
+                }}
+                with mock.patch.dict(os.environ, {"OLLAMA_TEST": folder}):
+                    self.assertEqual(
+                        executable, runner.get_ollama_executable(config)
+                    )
+
+    def test_config_has_no_personal_path(self):
+        config = json.loads(runner.CONFIG_FILE.read_text(encoding="utf-8"))
+        self.assertNotIn("users", config["ollama"]["directory"].lower())
+
+
 class SleepTest(RunnerTest):
 
     AWAKE = 0x80000003  # continuous, system and display required

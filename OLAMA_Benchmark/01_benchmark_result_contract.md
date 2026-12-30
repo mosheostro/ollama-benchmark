@@ -198,8 +198,9 @@ Recommended fields:
   `ollama_sdk_version`      string/null             Installed Python SDK
                                                     version.
 
-  `hostname`                string/null             Machine hostname, if
-                                                    collected.
+  `hostname`                string/null             Not collected any more:
+                                                    always `null` in new
+                                                    results.
 
   `ollama_host`             string/null             Endpoint host, excluding
                                                     secrets.
