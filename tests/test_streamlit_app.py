@@ -20,6 +20,7 @@ import analyze_benchmark_v4 as analyzer  # noqa: E402
 HAS_STREAMLIT = importlib.util.find_spec("streamlit") is not None
 
 if HAS_STREAMLIT:
+    import pandas as pd
     from streamlit.testing.v1 import AppTest
 
     import streamlit_app as app
@@ -295,7 +296,7 @@ class ExplorerTest(unittest.TestCase):
         page = self.open(models=["lfm2.5:8b"], topic="H09")
         row = self.rows(page).iloc[0]
         self.assertEqual(
-            ["Question", "What it tests", "Model", "Verdict", "Answer",
+            ["Question", "Model", "Verdict", "What it tests", "Answer",
              "Reason"],
             list(row.index),
         )
@@ -1029,6 +1030,45 @@ class FeaturedRunTest(unittest.TestCase):
                 self.assertIn(
                     f"Showing {expected} of 132 answers", self.text(page)
                 )
+
+    def test_correct_answer_that_fails_for_its_format(self):
+        """A right function with extra text is FAIL, so the texts say so."""
+
+        failed = [
+            e for e in analyzer.evaluate_quality(
+                analyzer.load_json(analyzer.RESULTS_DIR / app.FEATURED_RUN),
+                app.get_rules(),
+            )[0]
+            if (e["model"], e["question_id"]) == ("deepseek-r1:8b", "Q10")
+        ]
+        self.assertEqual([("FAIL", "PASS")] * 3, [
+            (e["judgment"], e["functional_correctness"]) for e in failed
+        ])
+        self.assertIn("strict format", app.VERDICTS["FAIL"][3])
+        text = page_text(run_page("overview_page"))
+        self.assertNotIn("format ignored", text)
+        self.assertIn("REVIEW counts for neither", text)
+
+    def test_negated_right_value_fails(self):
+        for answer, judgment in (
+            ("The answer is 1500, not 1485.", "FAIL"),
+            ("1500 (1485 before)", "MANUAL_REVIEW"),
+        ):
+            self.assertEqual(
+                judgment, app.score_text("H01", answer)["judgment"]
+            )
+        self.assertIn(
+            "usually goes to review", page_text(run_page("method_page"))
+        )
+
+    def test_close_labels_do_not_overlap(self):
+        table = pd.DataFrame({
+            "Model": ["a", "b", "c", "d"], "correct": [19, 19, 17, 17],
+            "seconds": [4.3, 1.9, 2.0, 11.9],
+        })
+        self.assertEqual(
+            [False, True, False, False], list(app.raised_labels(table))
+        )
 
     def test_no_winner(self):
         for function in PAGE_FUNCTIONS:

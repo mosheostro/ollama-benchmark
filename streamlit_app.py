@@ -44,7 +44,8 @@ VERDICTS = {
     ),
     "FAIL": (
         "FAIL", "red", "rgba(208, 72, 72, 0.32)",
-        "Wrong, or a required part is missing.",
+        "Wrong, a required part is missing, or a strict format "
+        "instruction was broken.",
     ),
     "MANUAL_REVIEW": (
         "REVIEW", "orange", "rgba(214, 144, 36, 0.34)",
@@ -652,10 +653,10 @@ def overview_page():
         column_config={
             "Model": st.column_config.TextColumn(pinned=True),
             "Q CORRECT": st.column_config.TextColumn(
-                help="Right answers, even if the format was slightly off."
+                help="PASS or MINOR in every repetition."
             ),
             "Q PASSED": st.column_config.TextColumn(
-                help="Right answers in exactly the requested format."
+                help="PASS in every repetition."
             ),
             "Base": st.column_config.TextColumn(
                 help="Q PASSED for the basic questions."
@@ -673,10 +674,11 @@ def overview_page():
         },
     )
     st.caption(
-        "Q CORRECT: right answers, format ignored. Q PASSED: right and in the "
-        "requested format. An unanswered question counts against the model."
+        "Q PASSED: questions with PASS. Q CORRECT: questions with PASS or "
+        "MINOR, a small format problem. REVIEW counts for neither, and an "
+        "unanswered question counts against the model."
         + (
-            " With several repetitions, every one of them must be right."
+            " Every repetition must reach that verdict."
             if run["repetitions"] > 1 else ""
         )
     )
@@ -704,6 +706,22 @@ def show_run_warnings(run):
             )
 
 
+def raised_labels(points):
+    """Mark the faster of two close models with the same score.
+
+    Its label goes above the point, or the two would overlap on a phone.
+    """
+
+    return [
+        any(
+            other.correct == point.correct
+            and point.seconds < other.seconds < 4 * point.seconds
+            for other in points.itertuples()
+        )
+        for point in points.itertuples()
+    ]
+
+
 def show_speed_chart(table, question_count):
     points = table.dropna(subset=["Warm median (s)"]).rename(
         columns={"Warm median (s)": "seconds"}
@@ -711,6 +729,8 @@ def show_speed_chart(table, question_count):
 
     if points.empty:
         return
+
+    points["raised"] = raised_labels(points)
 
     st.subheader("Quality versus speed")
     st.caption("Higher is better, further left is faster. Log time scale.")
@@ -741,11 +761,17 @@ def show_speed_chart(table, question_count):
             alt.Tooltip("seconds:Q", title="Seconds", format=".1f"),
         ],
     )
+    label = {
+        "align": "left", "fontSize": 12, "fontWeight": 600,
+        "color": CHART_LABEL,
+    }
     chart = (
         base.mark_circle(size=130, opacity=1, color=CHART_POINT)
-        + base.mark_text(
-            align="left", dx=10, fontSize=12, fontWeight=600,
-            color=CHART_LABEL,
+        + base.transform_filter("!datum.raised").mark_text(
+            dx=10, **label
+        ).encode(text="Model:N")
+        + base.transform_filter("datum.raised").mark_text(
+            dx=-6, dy=-14, **label
         ).encode(text="Model:N")
     ).properties(height=380)
 
@@ -1098,9 +1124,9 @@ def show_explorer(name, run):
 
         rows.append({
             "Question": question_title(run, question_id),
-            "What it tests": WHAT_IT_TESTS.get(question_id, ""),
             "Model": model,
             "Verdict": verdict,
+            "What it tests": WHAT_IT_TESTS.get(question_id, ""),
             "Answer": shorten(shown["answer"]) or "(no answer)",
             "Reason": plain(readable(shown["reason"])),
         })
@@ -1113,7 +1139,9 @@ def show_explorer(name, run):
         ),
         hide_index=True,
         column_config={
-            "Question": st.column_config.TextColumn(width=190),
+            # Narrow, so a phone also shows the model and the verdict.
+            "Question": st.column_config.TextColumn(width=110),
+            "Model": st.column_config.TextColumn(width=135),
             "What it tests": st.column_config.TextColumn(width="medium"),
             "Answer": st.column_config.TextColumn(
                 width="medium",
@@ -1441,7 +1469,7 @@ def method_page():
         "catch correct answers that mention real dates, for example that Tel "
         "Aviv was founded in 1909.\n"
         "- For exact answers, a wrong answer that also mentions the right "
-        "value goes to review instead of failing."
+        "value usually goes to review instead of failing."
     )
 
     st.subheader("Limits of the benchmark")
