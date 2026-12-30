@@ -2,6 +2,8 @@
 
 This project asks small language models the same questions on one laptop, saves every raw answer, and scores the answers with fixed, readable rules. No AI judges another AI. Every verdict has a reason, and old answers can be scored again when a rule improves.
 
+**Live demo:** [ollama-benchmark.streamlit.app](https://ollama-benchmark.streamlit.app/)
+
 ![Overview page of the viewer](docs/overview.png)
 
 The screenshot shows the run of 30 December 2026: 6 models, 22 questions, each asked 3 times, on a laptop with an RTX 4060 (8 GB) and 32 GB RAM. The chart counts correct answers out of all 22 questions. A difference of 1 or 2 questions proves nothing.
