@@ -11,6 +11,7 @@ Start: python -m streamlit run streamlit_app.py
 import ast
 import functools
 import logging
+import re
 from datetime import datetime
 
 import altair as alt
@@ -365,8 +366,25 @@ def show_evidence(evidence):
 
 
 def shorten(text, limit=90):
+    """One line of at most `limit` characters that ends at a whole word."""
+
     text = " ".join(plain(text).split())
-    return text if len(text) <= limit else text[:limit - 3] + "..."
+    if len(text) <= limit:
+        return text
+
+    # One character more, to see whether a word ends exactly at the limit.
+    start = text[:limit - 2]
+    return (start.rpartition(" ")[0] or start[:-1]) + "..."
+
+
+def without_bold(text):
+    """Remove paired ** markers, but not the ** of code such as 2**3."""
+
+    return re.sub(
+        r"(?<![\w*)\]])\*\*(?=[^\s*])(.+?)(?<=[^\s*])\*\*(?![\w*(])",
+        r"\1",
+        text,
+    )
 
 
 def open_page(path, **query_params):
@@ -1134,7 +1152,7 @@ def show_explorer(name, run):
             "Question": question_title(run, question_id),
             "Model": model,
             "Verdict": verdict,
-            "Answer": shorten(shown["answer"]) or "(no answer)",
+            "Answer": shorten(without_bold(shown["answer"])) or "(no answer)",
             "Reason": plain(readable(shown["reason"])),
         })
         colours.append(f"background-color: {colour}")
@@ -1145,17 +1163,20 @@ def show_explorer(name, run):
             lambda _: colours, axis=0, subset=["Verdict"]
         ),
         hide_index=True,
+        # Text wraps in a tall row. Four lines fit.
+        row_height=84,
+        height=540 if len(rows) > 6 else "auto",
         column_config={
-            # Together these fit a phone; the question may shrink to its ID.
-            "Question": st.column_config.TextColumn(width=70),
-            "Model": st.column_config.TextColumn(width=143),
-            "Verdict": st.column_config.TextColumn(width=110),
+            # Together these three fit a phone.
+            "Question": st.column_config.TextColumn(width=90),
+            "Model": st.column_config.TextColumn(width=150),
+            "Verdict": st.column_config.TextColumn(width=85),
             "Answer": st.column_config.TextColumn(
-                width="medium",
+                width=260,
                 help="Shortened. With several repetitions, the first one "
                      "that matches the result filter.",
             ),
-            "Reason": st.column_config.TextColumn(width="large"),
+            "Reason": st.column_config.TextColumn(width=270),
         },
         key=f"explorer {name} {result} {group} {topic} {sorted(models)}",
         on_select="rerun",

@@ -339,6 +339,39 @@ class ExplorerTest(unittest.TestCase):
         page = self.open(models=["not-in-this-run:1b"], topic="X99")
         self.assertEqual(132, len(self.rows(page)))
 
+    def test_preview_ends_at_a_whole_word(self):
+        self.assertEqual("short text", app.shorten("short\n  text"))
+        self.assertEqual("one two...", app.shorten("one two three four", 13))
+        self.assertEqual("one two...", app.shorten("one two three", 10))
+        self.assertEqual("x" * 90, app.shorten("x" * 90))
+        self.assertEqual("x" * 87 + "...", app.shorten("x" * 91))
+
+    def test_preview_without_bold_markers(self):
+        for text, expected in (
+            ("**Lists** are **mutable**.", "Lists are mutable."),
+            ("*   **List (`[]`):** yes", "*   List (`[]`): yes"),
+            ("| **Syntax** | a |", "| Syntax | a |"),
+            ("2**3 is **8**", "2**3 is 8"),
+        ):
+            self.assertEqual(expected, app.without_bold(text))
+        for text in (
+            "2**3", "2**3 + 4**5", "2 ** 3 ** 2", "(a)**2 + (b)**2",
+            "f(**a, **b)", "f(**a, x=2**n)", "f(**a, x=b**(n))",
+            "**open", "*one* star", "****",
+        ):
+            self.assertEqual(text, app.without_bold(text))
+
+    def test_bold_markers_stay_in_the_full_answer(self):
+        with mock.patch.object(app, "selected_row", return_value=0):
+            page = self.open(models=["gemma4:e4b-it-qat"], topic="Q05")
+        answer = next(
+            r["answer"] for r in self.records
+            if (r["question_id"], r["model"]) == ("Q05", "gemma4:e4b-it-qat")
+        )
+        self.assertIn("**", answer)
+        self.assertNotIn("**", self.rows(page).iloc[0]["Answer"])
+        self.assertIn(answer, [block.value for block in page.tabs[1].code])
+
     def test_selected_row_opens_the_full_answer(self):
         run = app.get_run(app.FEATURED_RUN)
         with mock.patch.object(app, "selected_row", return_value=0):
@@ -756,7 +789,7 @@ class IndependenceTest(unittest.TestCase):
             )
         }
         self.assertEqual(
-            {"ast", "functools", "logging", "datetime", "altair", "pandas",
+            {"ast", "functools", "logging", "re", "datetime", "altair", "pandas",
              "streamlit", "analyze_benchmark_v4"},
             modules,
         )
