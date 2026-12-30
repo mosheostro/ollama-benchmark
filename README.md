@@ -4,7 +4,7 @@ This project asks small language models the same questions on one laptop, saves 
 
 ![Overview page of the viewer](docs/overview.png)
 
-The screenshot shows the run of 30 December 2026: 6 models, 22 questions, each asked 3 times, on a laptop with an RTX 4060 (8 GB) and 32 GB RAM. A difference of 1 or 2 questions proves nothing.
+The screenshot shows the run of 30 December 2026: 6 models, 22 questions, each asked 3 times, on a laptop with an RTX 4060 (8 GB) and 32 GB RAM. The chart counts correct answers out of all 22 questions. A difference of 1 or 2 questions proves nothing.
 
 ## Main findings
 

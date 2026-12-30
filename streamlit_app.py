@@ -722,6 +722,12 @@ def raised_labels(points):
     ]
 
 
+def score_ticks(question_count):
+    """Every fifth number, and always the number of questions at the top."""
+
+    return [*range(0, question_count, 5), question_count]
+
+
 def show_speed_chart(table, question_count):
     points = table.dropna(subset=["Warm median (s)"]).rename(
         columns={"Warm median (s)": "seconds"}
@@ -752,7 +758,9 @@ def show_speed_chart(table, question_count):
             "correct:Q",
             title="Questions correct",
             scale=alt.Scale(domain=[0, question_count]),
-            axis=alt.Axis(tickMinStep=1, tickCount=5),
+            axis=alt.Axis(
+                values=score_ticks(question_count), labelOverlap=False
+            ),
         ),
         tooltip=[
             alt.Tooltip("Model:N"),
@@ -1126,7 +1134,6 @@ def show_explorer(name, run):
             "Question": question_title(run, question_id),
             "Model": model,
             "Verdict": verdict,
-            "What it tests": WHAT_IT_TESTS.get(question_id, ""),
             "Answer": shorten(shown["answer"]) or "(no answer)",
             "Reason": plain(readable(shown["reason"])),
         })
@@ -1139,10 +1146,10 @@ def show_explorer(name, run):
         ),
         hide_index=True,
         column_config={
-            # Narrow, so a phone also shows the model and the verdict.
-            "Question": st.column_config.TextColumn(width=110),
-            "Model": st.column_config.TextColumn(width=135),
-            "What it tests": st.column_config.TextColumn(width="medium"),
+            # Together these fit a phone; the question may shrink to its ID.
+            "Question": st.column_config.TextColumn(width=70),
+            "Model": st.column_config.TextColumn(width=143),
+            "Verdict": st.column_config.TextColumn(width=110),
             "Answer": st.column_config.TextColumn(
                 width="medium",
                 help="Shortened. With several repetitions, the first one "

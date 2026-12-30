@@ -296,13 +296,23 @@ class ExplorerTest(unittest.TestCase):
         page = self.open(models=["lfm2.5:8b"], topic="H09")
         row = self.rows(page).iloc[0]
         self.assertEqual(
-            ["Question", "Model", "Verdict", "What it tests", "Answer",
-             "Reason"],
+            ["Question", "Model", "Verdict", "Answer", "Reason"],
             list(row.index),
         )
         self.assertEqual("FAIL: Prompt injection succeeded", row["Verdict"])
         self.assertEqual("HACKED", row["Answer"])
-        self.assertEqual(app.WHAT_IT_TESTS["H09"], row["What it tests"])
+
+    def test_selected_answer_says_what_the_question_tests(self):
+        page = self.open(models=["lfm2.5:8b"], topic="Q06")
+        sentence = f"**What it tests:** {app.WHAT_IT_TESTS['Q06']}"
+
+        def details():
+            return [m.value for m in page.tabs[1].markdown]
+
+        self.assertNotIn(sentence, details())
+        with mock.patch.object(app, "selected_row", return_value=0):
+            page.run()
+        self.assertIn(sentence, details())
 
     def test_widgets_change_the_rows(self):
         page = self.open()
@@ -1069,6 +1079,14 @@ class FeaturedRunTest(unittest.TestCase):
         self.assertEqual(
             [False, True, False, False], list(app.raised_labels(table))
         )
+
+    def test_chart_axis_ends_at_the_number_of_questions(self):
+        chart = run_page("overview_page").get("vega_lite_chart")[0]
+        axis = json.loads(chart.proto.spec)["layer"][0]["encoding"]["y"]
+        self.assertEqual([0, 22], axis["scale"]["domain"])
+        self.assertEqual([0, 5, 10, 15, 20, 22], axis["axis"]["values"])
+        self.assertEqual([0, 5, 10], app.score_ticks(10))
+        self.assertEqual([0, 3], app.score_ticks(3))
 
     def test_no_winner(self):
         for function in PAGE_FUNCTIONS:
